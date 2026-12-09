@@ -90,7 +90,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 34px 0 4px; letter-spacing: -0.0
 
 <div class="wrap">
   <h1>Workload Roofline</h1>
-  <p class="sub">Arithmetic intensity of the 89 GEMM workloads (FLOPs per DRAM byte, each operand read once) against the machines in the grids, plus 30 whole-model passes: every GEMM of one decode step (batch 1, 4K or 32K context) or one prefill (512 or 2,048 tokens) for seven LLMs, and a full ResNet-50 forward pass (224×224, batch 1 and 8), summed, so intensity is total FLOPs over total bytes and modeled throughput is total FLOPs over the summed latency. Passes leave out non-GEMM work (norms, softmax, RoPE, activations, pooling). Hover a point for its shape and modeled throughput; hover a pass for where its time goes.</p>
+  <p class="sub">Arithmetic intensity of the 89 GEMM workloads (FLOPs per DRAM byte, each operand read once) against the machines in the grids, plus 72 whole-model passes: every GEMM of one decode step (batch 1, 2, 4 or 8 sequences at 4K or 32K context) or one prefill (512 or 2,048 tokens) for seven LLMs, and a full ResNet-50 forward pass (224×224, batch 1 and 8), summed, so intensity is total FLOPs over total bytes and modeled throughput is total FLOPs over the summed latency. Passes leave out non-GEMM work (norms, softmax, RoPE, activations, pooling). Use “Show workloads” to pick one model, one stage or a single kernel or pass. Hover a point for its shape and modeled throughput; hover a pass for where its time goes.</p>
 
   <div class="controls">
     <div class="ctl"><span class="ctl-label" id="l-fmt">Weight / KV format</span><div class="seg" id="fmt" role="group" aria-labelledby="l-fmt"></div></div>
@@ -100,6 +100,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 34px 0 4px; letter-spacing: -0.0
     <div class="ctl"><span class="ctl-label" id="l-y">Points at</span><div class="seg" id="ymode" role="group" aria-labelledby="l-y"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-met">Y metric</span><div class="seg" id="ymetric" role="group" aria-labelledby="l-met"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-sc">Scale</span><div class="seg" id="yscale" role="group" aria-labelledby="l-sc"></div></div>
+    <div class="ctl hl"><label class="ctl-label" for="sel-model">Show workloads</label>
+      <div class="hl-row"><select id="sel-model" aria-label="Model"></select><select id="sel-k" aria-label="Kernel or pass"></select></div></div>
     <div class="ctl hl"><label class="ctl-label" for="hl-fam">Highlight design</label>
       <div class="hl-row"><select id="hl-fam"></select><select id="hl-cfg" aria-label="Configuration within the design"></select></div></div>
   </div>
@@ -162,6 +164,11 @@ if (!['abs', 'ref', 'best'].includes(state.yscale)) state.yscale = 'abs';
 if (typeof state.hlCfg !== 'string') state.hlCfg = '';
 if (!VIEWS.some(v => v[0] === state.view)) state.view = 'both';
 if (!['design', 'stage'].includes(state.colorBy)) state.colorBy = 'design';
+if (typeof state.selModel !== 'string') state.selModel = '';
+if (typeof state.selK !== 'string') state.selK = '';
+const viewOk = k => state.view === 'both' || (state.view === 'passes') === !!(ST[k.stage] || {}).pass;
+const kShown = k => viewOk(k) && (!state.selModel || k.model === state.selModel) &&
+  (!state.selK || (state.selK.startsWith('stage:') ? k.stage === state.selK.slice(6) : k.id === state.selK));
 if (!Array.isArray(state.cfgStages)) state.cfgStages = ['Decode', 'Prefill', 'Vision encode', 'CNN'];
 const saveState = () => { try { localStorage.setItem('roofline-state', JSON.stringify(state)); } catch (e) {} };
 let D = null;
@@ -221,6 +228,7 @@ function legend() {
 function render() {
   seg('view', VIEWS, 'view'); seg('colorby', COLORBY, 'colorBy'); seg('fmt', FMTS, 'fmt'); seg('mach', D.machines.map(m => [m.id, MACH_LABEL[m.id]]), 'mach'); seg('ymode', YMODES, 'ymode'); seg('ymetric', YMETRICS, 'ymetric'); seg('yscale', YSCALES, 'yscale');
   legend();
+  selectControls();
   highlightControls();
   const M = D.machines.find(m => m.id === state.mach);
   const ach = (D.achieved[state.mach] || {})[state.fmt] || {};
@@ -246,7 +254,7 @@ function render() {
     const e = d.pj[i][kIdx[kid]]; return e ? 2e3 / e : null;
   };
   const fmtY = v => met === 'tput' ? fmtFlops(v) : met === 'area' ? fmtSI(v) + ' GFLOP/s per mm²' : fmtSI(v) + ' GFLOP/J';
-  const shown = D.kernels.filter(k => state.view === 'both' || (state.view === 'passes') === !!(ST[k.stage] || {}).pass);
+  const shown = D.kernels.filter(kShown);
   const pts = shown.map(k => {
     const b = k.by[state.fmt], roof = Math.min(M.peak, b.I * M.bw), a = ach[k.id] || {};
     const ci = state.ymode === 'best' ? cIdx[a.best_cfg] : state.ymode === 'ref' ? cIdx[M.ref] : null;
@@ -257,23 +265,27 @@ function render() {
 
   // summary
   const below = pts.filter(p => p.b.I < M.ridge).length, unit = state.view === 'passes' ? 'passes' : state.view === 'both' ? 'kernels and passes' : 'kernels';
-  const dstage = state.view === 'passes' ? 'Decode pass' : 'Decode';
-  const dec = pts.filter(p => p.k.stage === dstage);
-  const medDec = dec.map(p => p.b.I).sort((a, b) => a - b)[Math.floor(dec.length / 2)];
+  const dstage = state.view !== 'passes' && pts.some(p => p.k.stage === 'Decode') ? 'Decode'
+               : pts.some(p => p.k.stage === 'Decode pass') ? 'Decode pass' : null;
+  const dec = dstage ? pts.filter(p => p.k.stage === dstage) : pts;
+  const medDec = dec.length ? dec.map(p => p.b.I).sort((a, b) => a - b)[Math.floor(dec.length / 2)] : null;
+  const what = dstage === 'Decode' ? 'LLM-decode kernel' : dstage === 'Decode pass' ? 'whole-model decode-step' : 'selected-workload';
   const S = document.getElementById('summary'); S.textContent = '';
   const stat = (big, small) => { const d = document.createElement('div'); d.className = 'stat';
     const b = document.createElement('b'); b.textContent = big; const s = document.createElement('span'); s.textContent = small;
     d.append(b, s); S.appendChild(d); };
   stat(M.ridge.toFixed(M.ridge < 10 ? 1 : 0) + ' FLOP/B', 'ridge point of ' + MACH_LABEL[M.id]);
   stat(below + ' of ' + pts.length, unit + ' below the ridge (memory-bound)');
-  stat(medDec.toFixed(1) + ' FLOP/B', (state.view === 'passes' ? 'median whole-model decode-step intensity, ' : 'median LLM-decode kernel intensity, ') + FMTS.find(f => f[0] === state.fmt)[1] + ' weights');
-  stat((100 * Math.min(1, medDec / M.ridge)).toFixed(medDec / M.ridge < 0.1 ? 1 : 0) + '%', (state.view === 'passes' ? 'of peak a median decode step can reach' : 'of peak a median decode kernel can reach'));
+  if (medDec != null) {
+    stat(medDec.toFixed(medDec < 10 ? 1 : 0) + ' FLOP/B', `median ${what} intensity, ` + FMTS.find(f => f[0] === state.fmt)[1] + ' weights');
+    stat((100 * Math.min(1, medDec / M.ridge)).toFixed(medDec / M.ridge < 0.1 ? 1 : 0) + '%', `of peak the median ${what} can reach`);
+  }
 
   // chart geometry
   const C = document.getElementById('chart'); C.textContent = '';
   const W = Math.max(340, C.clientWidth), narrow = W < 640;
   const m = {l: narrow ? 46 : 62, r: narrow ? 10 : 18, t: 14, b: 40};
-  const VST = STAGES.filter(s => state.view === 'both' || (state.view === 'passes') === !!s.pass);
+  const VST0 = STAGES.filter(s => pts.some(p => p.k.stage === s.key)), VST = VST0.length ? VST0 : STAGES.filter(s => state.view === 'both' || (state.view === 'passes') === !!s.pass);
   const H1 = narrow ? 300 : 420, gap = 54, rowH = narrow ? 34 : 40, H2 = VST.length * rowH;
   const H = m.t + H1 + gap + H2 + 34;
   const pw = W - m.l - m.r;
@@ -510,6 +522,41 @@ function render() {
   }
 }
 
+function selectControls() {
+  const Ms = document.getElementById('sel-model'), Ks = document.getElementById('sel-k');
+  Ms.textContent = ''; Ks.textContent = '';
+  const opt = (sel, v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); return o; };
+  const pool = D.kernels.filter(viewOk);
+  const models = [...new Set(pool.map(k => k.model))];
+  if (state.selModel && !models.includes(state.selModel)) state.selModel = '';
+  opt(Ms, '', 'All models');
+  for (const m of models) opt(Ms, m, m);
+  Ms.value = state.selModel;
+  const ks = pool.filter(k => !state.selModel || k.model === state.selModel);
+  const stages = STAGES.filter(st => ks.some(k => k.stage === st.key));
+  const valid = new Set(['', ...stages.map(st => 'stage:' + st.key), ...ks.map(k => k.id)]);
+  if (!valid.has(state.selK)) state.selK = '';
+  opt(Ks, '', `All kernels and passes (${ks.length})`);
+  if (stages.length > 1) {
+    const g = document.createElement('optgroup'); g.label = 'By stage'; Ks.appendChild(g);
+    for (const st of stages) opt(g, 'stage:' + st.key, `${st.label} (${ks.filter(k => k.stage === st.key).length})`);
+  }
+  for (const st of stages) {
+    const g = document.createElement('optgroup'); g.label = st.label; Ks.appendChild(g);
+    for (const k of ks.filter(k => k.stage === st.key))
+      opt(g, k.id, `${k.id} · ${state.selModel ? '' : k.model + ' · '}${k.kernel}`);
+  }
+  Ks.value = state.selK;
+  Ms.onchange = () => { state.selModel = Ms.value; state.selK = ''; saveState(); render(); };
+  Ks.onchange = () => {
+    state.selK = Ks.value;
+    // make sure the per-configuration chart below shows the stage(s) just picked
+    const st = state.selK.startsWith('stage:') ? [state.selK.slice(6)] : state.selK ? [D.kernels.find(k => k.id === state.selK).stage] : [];
+    for (const x of st) if (!state.cfgStages.includes(x)) state.cfgStages.push(x);
+    saveState(); render();
+  };
+}
+
 function highlightControls() {
   const M = D.machines.find(m => m.id === state.mach), pre = M.macs === 256 ? 'S' : 'D';
   const d = CFGCACHE[`${state.mach}__${state.fmt}`];
@@ -598,7 +645,7 @@ function renderCfg(M) {
       const vals = [];
       d.kernels.forEach((kid, kj) => {
         const v = d.frac[i][kj];
-        if (v == null || kin[kid].stage !== s.key) return;
+        if (v == null || kin[kid].stage !== s.key || !kShown(kin[kid])) return;
         vals.push(v);
         el('path', {d: shapePath(s.shape, xs, Y(v), r), fill: state.colorBy === 'design' ? famColor(c.family.slice(1)) : css(s.color), 'fill-opacity': 0.85}, svg);
         hits.push({x: xs, y: Y(v), i, kid, v});
@@ -637,7 +684,7 @@ function renderCfg(M) {
       ring.setAttribute('cx', best.x); ring.setAttribute('cy', best.y); ring.setAttribute('visibility', 'visible');
     } else ring.setAttribute('visibility', 'hidden');
     for (const s of active) {
-      const vs = d.kernels.map((kid, kj) => kin[kid].stage === s.key ? d.frac[i][kj] : null).filter(v => v != null).sort((a, b) => a - b);
+      const vs = d.kernels.map((kid, kj) => kin[kid].stage === s.key && kShown(kin[kid]) ? d.frac[i][kj] : null).filter(v => v != null).sort((a, b) => a - b);
       if (vs.length) row(`Median, ${s.label}`, (100 * vs[Math.floor(vs.length / 2)]).toFixed(0) + '% (' + vs.length + ')');
     }
     tip.hidden = false;
@@ -656,7 +703,7 @@ function hwLabel(c0, hw) {
 
 function renderPareto(M, d) {
   const kin = Object.fromEntries(D.kernels.map(k => [k.id, k]));
-  const kset = d.kernels.map((kid, kj) => ({kid, kj, k: kin[kid]})).filter(o => o.k && state.cfgStages.includes(o.k.stage));
+  const kset = d.kernels.map((kid, kj) => ({kid, kj, k: kin[kid]})).filter(o => o.k && state.cfgStages.includes(o.k.stage) && kShown(o.k));
   const roof = kid => Math.min(M.peak, kin[kid].by[state.fmt].I * M.bw);
   const groups = new Map();
   d.configs.forEach((c, i) => { if (!groups.has(c.hw)) groups.set(c.hw, []); groups.get(c.hw).push(i); });
