@@ -8,7 +8,7 @@
 :root {
   --bg: #fbfbfa; --surface: #ffffff; --fg: #1b1d1f; --fg-2: #5f6368; --fg-3: #8b9096;
   --rule: #e3e5e7; --grid: #eef0f2; --roof: #1b1d1f; --roof-off: #c3c7cc;
-  --s-decode: #257de0; --s-prefill: #f47230; --s-vision: #00b894; --s-cnn: #8b9096; --s-dpass: #0e3d7e; --s-ppass: #a8430f;
+  --s-decode: #257de0; --s-prefill: #f47230; --s-vision: #00b894; --s-cnn: #8b9096; --s-dpass: #0e3d7e; --s-ppass: #a8430f; --s-cpass: #3c4043;
   --sh-decode: #0e3d7e; --sh-prefill: #1b64be; --sh-vision: #338ced; --sh-cnn: #84b9f3; --band: #f1f3f5;
   --chip: #f0f2f4; --chip-on: #1b1d1f; --chip-on-fg: #ffffff; --tip: #ffffff; --shadow: rgba(20,24,28,.12);
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -17,14 +17,14 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #141618; --surface: #1b1e21; --fg: #eceef0; --fg-2: #a4a9af; --fg-3: #7d838a;
   --rule: #2c3035; --grid: #23272b; --roof: #eceef0; --roof-off: #4a5057;
-  --s-decode: #338ced; --s-prefill: #e76624; --s-vision: #00a888; --s-cnn: #7d838a; --s-dpass: #9cc8fa; --s-ppass: #f6a77a;
+  --s-decode: #338ced; --s-prefill: #e76624; --s-vision: #00a888; --s-cnn: #7d838a; --s-dpass: #9cc8fa; --s-ppass: #f6a77a; --s-cpass: #c3c7cc;
   --sh-decode: #cce3fd; --sh-prefill: #84b9f3; --sh-vision: #338ced; --sh-cnn: #1b64be; --band: #1f2327;
   --chip: #23272b; --chip-on: #eceef0; --chip-on-fg: #141618; --tip: #24282c; --shadow: rgba(0,0,0,.5);
   color-scheme: dark; } }
 :root[data-theme="dark"] {
   --bg: #141618; --surface: #1b1e21; --fg: #eceef0; --fg-2: #a4a9af; --fg-3: #7d838a;
   --rule: #2c3035; --grid: #23272b; --roof: #eceef0; --roof-off: #4a5057;
-  --s-decode: #338ced; --s-prefill: #e76624; --s-vision: #00a888; --s-cnn: #7d838a; --s-dpass: #9cc8fa; --s-ppass: #f6a77a;
+  --s-decode: #338ced; --s-prefill: #e76624; --s-vision: #00a888; --s-cnn: #7d838a; --s-dpass: #9cc8fa; --s-ppass: #f6a77a; --s-cpass: #c3c7cc;
   --sh-decode: #cce3fd; --sh-prefill: #84b9f3; --sh-vision: #338ced; --sh-cnn: #1b64be; --band: #1f2327;
   --chip: #23272b; --chip-on: #eceef0; --chip-on-fg: #141618; --tip: #24282c; --shadow: rgba(0,0,0,.5);
   color-scheme: dark; }
@@ -90,12 +90,13 @@ h2 { font-size: 18px; font-weight: 600; margin: 34px 0 4px; letter-spacing: -0.0
 
 <div class="wrap">
   <h1>Workload Roofline</h1>
-  <p class="sub">Arithmetic intensity of the 89 GEMM workloads (FLOPs per DRAM byte, each operand read once) against the machines in the grids, plus 28 whole-model passes: every GEMM of one decode step (batch 1, 4K or 32K context) or one prefill (512 or 2,048 tokens) for seven LLMs, summed, so intensity is total FLOPs over total bytes and modeled throughput is total FLOPs over the summed latency. Passes leave out non-GEMM work (norms, softmax, RoPE, activations). Hover a point for its shape and modeled throughput; hover a pass for where its time goes.</p>
+  <p class="sub">Arithmetic intensity of the 89 GEMM workloads (FLOPs per DRAM byte, each operand read once) against the machines in the grids, plus 30 whole-model passes: every GEMM of one decode step (batch 1, 4K or 32K context) or one prefill (512 or 2,048 tokens) for seven LLMs, and a full ResNet-50 forward pass (224×224, batch 1 and 8), summed, so intensity is total FLOPs over total bytes and modeled throughput is total FLOPs over the summed latency. Passes leave out non-GEMM work (norms, softmax, RoPE, activations, pooling). Hover a point for its shape and modeled throughput; hover a pass for where its time goes.</p>
 
   <div class="controls">
     <div class="ctl"><span class="ctl-label" id="l-fmt">Weight / KV format</span><div class="seg" id="fmt" role="group" aria-labelledby="l-fmt"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-mach">Machine</span><div class="seg" id="mach" role="group" aria-labelledby="l-mach"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-view">Workloads</span><div class="seg" id="view" role="group" aria-labelledby="l-view"></div></div>
+    <div class="ctl"><span class="ctl-label" id="l-cb">Color by</span><div class="seg" id="colorby" role="group" aria-labelledby="l-cb"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-y">Points at</span><div class="seg" id="ymode" role="group" aria-labelledby="l-y"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-met">Y metric</span><div class="seg" id="ymetric" role="group" aria-labelledby="l-met"></div></div>
     <div class="ctl"><span class="ctl-label" id="l-sc">Scale</span><div class="seg" id="yscale" role="group" aria-labelledby="l-sc"></div></div>
@@ -141,10 +142,16 @@ const STAGES = [
   {key:'Vision encode', label:'Vision encoder', color:'--s-vision', shade:'--sh-vision', shape:'triangle'},
   {key:'CNN', label:'ResNet-50 (baseline)', color:'--s-cnn', shade:'--sh-cnn', shape:'diamond'},
   {key:'Decode pass', label:'Whole-model decode step', color:'--s-dpass', shade:'--s-dpass', shape:'hexagon', pass:true},
-  {key:'Prefill pass', label:'Whole-model prefill', color:'--s-ppass', shade:'--s-ppass', shape:'star', pass:true}];
+  {key:'Prefill pass', label:'Whole-model prefill', color:'--s-ppass', shade:'--s-ppass', shape:'star', pass:true},
+  {key:'CNN pass', label:'ResNet-50 forward pass', color:'--s-cpass', shade:'--s-cpass', shape:'pentagon', pass:true}];
 const VIEWS = [['both','Kernels + passes'],['kernels','Kernels only'],['passes','Whole-model passes']];
 const FAM = {'01':'VMAC','02':'OS','03':'WS','04':'OS+GEMV','05':'VMAC+OS','06':'Attn eng.','07':'SISA','08':'LizTail',
   '09':'Planaria','10':'DynaCore','11':'SARA','12':'ReDas','13':'DESA','14':'PISTIL'};
+const FAMC = {'01':'#1f77b4','02':'#ff7f0e','03':'#2ca02c','04':'#d62728','05':'#9467bd','06':'#8c564b','07':'#e377c2',
+  '08':'#bcbd22','09':'#17becf','10':'#5254a3','11':'#e7969c','12':'#8ca252','13':'#d6616b','14':null};   // 14 = PISTIL, drawn in the text color
+const famColor = f => FAMC[f] || css('--fg');
+const famOf = id => id ? id.slice(1, 3) : null;
+const COLORBY = [['design','Design'],['stage','Stage']];
 const CFGCACHE = {};
 const ST = Object.fromEntries(STAGES.map(s => [s.key, s]));
 const state = {fmt:'bf16', mach:'256-MAC_51.2GBps', ymode:'roof'};
@@ -154,6 +161,7 @@ if (!['tput', 'area', 'energy'].includes(state.ymetric)) state.ymetric = 'tput';
 if (!['abs', 'ref', 'best'].includes(state.yscale)) state.yscale = 'abs';
 if (typeof state.hlCfg !== 'string') state.hlCfg = '';
 if (!VIEWS.some(v => v[0] === state.view)) state.view = 'both';
+if (!['design', 'stage'].includes(state.colorBy)) state.colorBy = 'design';
 if (!Array.isArray(state.cfgStages)) state.cfgStages = ['Decode', 'Prefill', 'Vision encode', 'CNN'];
 const saveState = () => { try { localStorage.setItem('roofline-state', JSON.stringify(state)); } catch (e) {} };
 let D = null;
@@ -174,6 +182,7 @@ function shapePath(shape, x, y, r) {
   if (shape === 'square') { const s = r*0.9; return `M${x-s},${y-s}h${2*s}v${2*s}h${-2*s}z`; }
   if (shape === 'triangle') { const s = r*1.2; return `M${x},${y-s}L${x+s},${y+s*0.8}L${x-s},${y+s*0.8}z`; }
   if (shape === 'hexagon') { const s = r*1.15; return 'M' + [0,1,2,3,4,5].map(i => `${x + s*Math.cos(Math.PI/3*i)},${y + s*Math.sin(Math.PI/3*i)}`).join('L') + 'z'; }
+  if (shape === 'pentagon') { const s = r*1.25; return 'M' + [0,1,2,3,4].map(i => { const a = 2*Math.PI/5*i - Math.PI/2; return `${x + s*Math.cos(a)},${y + s*Math.sin(a)}`; }).join('L') + 'z'; }
   if (shape === 'star') { const s = r*1.45; return 'M' + [...Array(10).keys()].map(i => { const q = i % 2 ? s*0.45 : s, a = Math.PI/5*i - Math.PI/2; return `${x + q*Math.cos(a)},${y + q*Math.sin(a)}`; }).join('L') + 'z'; }
   const s = r*1.2; return `M${x},${y-s}L${x+s},${y}L${x},${y+s}L${x-s},${y}z`;
 }
@@ -190,16 +199,27 @@ function seg(id, opts, key) {
 
 function legend() {
   const L = document.getElementById('legend'); L.textContent = '';
+  const byDesign = state.colorBy === 'design' && state.ymode !== 'roof';
   for (const s of STAGES.filter(s => state.view === 'both' || (state.view === 'passes') === !!s.pass)) {
     const span = document.createElement('span');
     const sv = el('svg', {width: 14, height: 14, viewBox: '0 0 14 14', 'aria-hidden': 'true'});
-    el('path', {d: shapePath(s.shape, 7, 7, 4.5), fill: css(s.color)}, sv);
+    el('path', {d: shapePath(s.shape, 7, 7, 4.5), fill: byDesign ? css('--fg-3') : css(s.color)}, sv);
     span.appendChild(sv); span.appendChild(document.createTextNode(s.label)); L.appendChild(span);
+  }
+  if (!byDesign) return;
+  const M = D.machines.find(m => m.id === state.mach), pre = M.macs === 256 ? 'S' : 'D';
+  const br = document.createElement('div'); br.style.flexBasis = '100%'; br.style.height = '0'; L.appendChild(br);
+  for (const f of Object.keys(FAM).sort()) {
+    if (pre === 'D' && f === '14') continue;
+    const span = document.createElement('span');
+    const sv = el('svg', {width: 14, height: 14, viewBox: '0 0 14 14', 'aria-hidden': 'true'});
+    el('rect', {x: 2, y: 2, width: 10, height: 10, rx: 2, fill: famColor(f)}, sv);
+    span.appendChild(sv); span.appendChild(document.createTextNode(`${pre}${f} ${FAM[f]}`)); L.appendChild(span);
   }
 }
 
 function render() {
-  seg('view', VIEWS, 'view'); seg('fmt', FMTS, 'fmt'); seg('mach', D.machines.map(m => [m.id, MACH_LABEL[m.id]]), 'mach'); seg('ymode', YMODES, 'ymode'); seg('ymetric', YMETRICS, 'ymetric'); seg('yscale', YSCALES, 'yscale');
+  seg('view', VIEWS, 'view'); seg('colorby', COLORBY, 'colorBy'); seg('fmt', FMTS, 'fmt'); seg('mach', D.machines.map(m => [m.id, MACH_LABEL[m.id]]), 'mach'); seg('ymode', YMODES, 'ymode'); seg('ymetric', YMETRICS, 'ymetric'); seg('yscale', YSCALES, 'yscale');
   legend();
   highlightControls();
   const M = D.machines.find(m => m.id === state.mach);
@@ -366,8 +386,9 @@ function render() {
       const g = el('g', {}, pg); cfgGroups[i] = g; g.dataset.sel = on ? '1' : '0';
       for (const q of byCfg[i]) {
         const s = ST[q.p.k.stage], x = X(q.p.b.I), y = Y(q.y);
-        el('path', on ? {d: shapePath(s.shape, x, y, rr + 1.2), fill: css(s.color), stroke: css('--fg'), 'stroke-width': 0.8}
-                      : {d: shapePath(s.shape, x, y, rr), fill: css(s.color), 'fill-opacity': 0.8}, g);
+        const fc = state.colorBy === 'design' ? famColor(c.family.slice(1)) : css(s.color);
+        el('path', on ? {d: shapePath(s.shape, x, y, rr + 1.2), fill: fc, stroke: css('--fg'), 'stroke-width': 0.8}
+                      : {d: shapePath(s.shape, x, y, rr), fill: fc, 'fill-opacity': 0.8}, g);
         if (!state.hlFam || on) hits.push({x, y, p: q.p, cfg: c, ci: i, v: q.v, yv: q.ya != null ? q.ya : q.y, rel: sc !== 'abs' ? q.y : null});   // with a design highlighted, only its points respond to hover
       }
     });
@@ -376,7 +397,9 @@ function render() {
     for (const p of pts) {
       if (p.y == null) continue;
       const s = ST[p.k.stage], x = X(p.b.I), y = Y(p.y);
-      el('path', {class: 'pt', d: shapePath(s.shape, x, y, r), fill: css(s.color), stroke: css('--surface'), 'stroke-width': 1.5, 'fill-opacity': 0.9}, pg);
+      const cid = state.ymode === 'best' ? p.a.best_cfg : state.ymode === 'ref' ? M.ref : null;
+      const fc = state.colorBy === 'design' && cid ? famColor(famOf(cid)) : css(s.color);
+      el('path', {class: 'pt', d: shapePath(s.shape, x, y, r), fill: fc, stroke: css('--surface'), 'stroke-width': 1.5, 'fill-opacity': 0.9}, pg);
       hits.push({x, y, p, yv: p.ya != null ? p.ya : p.y, ci: p.ci, rel: sc !== 'abs' ? p.y : null});
     }
   }
@@ -393,7 +416,7 @@ function render() {
   }
   VST.forEach((s, i) => {
     const cy = top2 + i * rowH + rowH / 2;
-    txt('text', {class: 'lbl', x: m.l - 8, y: cy + 4, 'text-anchor': 'end'}, {'Vision encode': 'Vision', 'Decode pass': 'Σ decode', 'Prefill pass': 'Σ prefill'}[s.key] || s.key, svg);
+    txt('text', {class: 'lbl', x: m.l - 8, y: cy + 4, 'text-anchor': 'end'}, {'Vision encode': 'Vision', 'Decode pass': 'Σ decode', 'Prefill pass': 'Σ prefill', 'CNN pass': 'Σ CNN'}[s.key] || s.key, svg);
     const rows = pts.filter(p => p.k.stage === s.key).sort((a, b) => a.b.I - b.b.I);
     const placed = [], rr = r + 0.6;
     for (const p of rows) {
@@ -464,7 +487,7 @@ function render() {
   document.getElementById('note').textContent = state.ymode === 'roof'
     ? 'Points sit on the selected machine’s roof: min(peak, intensity × bandwidth). Switch "Points at" to see where the analytical model actually lands each kernel.'
     : state.ymode === 'all'
-    ? `Every configuration on this machine × every kernel, at its modeled throughput (latency_model.py, perfect tiling, 0.8 GHz). Color marks the stage, as everywhere on this page. Hover a point to highlight all kernels of that configuration${state.hlFam ? '; outlined points belong to the design picked under “Highlight design”' : ''}.`
+    ? `Every configuration on this machine × every kernel, at its modeled throughput (latency_model.py, perfect tiling, 0.8 GHz). ${state.colorBy === 'design' ? 'Color marks the design family and shape marks the stage.' : 'Color marks the stage, as everywhere on this page.'} Hover a point to highlight all kernels of that configuration${state.hlFam ? '; outlined points belong to the design picked under “Highlight design”' : ''}.`
     : `Modeled throughput from latency_model.py (perfect tiling, 0.8 GHz). "Best config" is the fastest of all configurations in this grid; the reference is ${M.ref_name} (${M.ref}). Gaps below the roof are fill/drain, fold padding and pipeline startup.`;
 
   if (sc !== 'abs') document.getElementById('note').textContent += sc === 'ref'
@@ -577,13 +600,13 @@ function renderCfg(M) {
         const v = d.frac[i][kj];
         if (v == null || kin[kid].stage !== s.key) return;
         vals.push(v);
-        el('path', {d: shapePath(s.shape, xs, Y(v), r), fill: css(s.color), 'fill-opacity': 0.85}, svg);
+        el('path', {d: shapePath(s.shape, xs, Y(v), r), fill: state.colorBy === 'design' ? famColor(c.family.slice(1)) : css(s.color), 'fill-opacity': 0.85}, svg);
         hits.push({x: xs, y: Y(v), i, kid, v});
       });
       if (vals.length) {
         vals.sort((a, b) => a - b);
         const med = vals[Math.floor(vals.length / 2)];
-        el('line', {x1: xs - sub * 0.55, x2: xs + sub * 0.55, y1: Y(med), y2: Y(med), stroke: css(s.color), 'stroke-width': 2}, svg);
+        el('line', {x1: xs - sub * 0.55, x2: xs + sub * 0.55, y1: Y(med), y2: Y(med), stroke: state.colorBy === 'design' ? css('--fg') : css(s.color), 'stroke-width': 2}, svg);
       }
     });
   });
