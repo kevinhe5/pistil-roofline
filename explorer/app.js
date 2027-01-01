@@ -5,21 +5,21 @@ import { simulate, DATA } from './engine.js';
 const geo = (a, b, n) => Array.from({ length: n }, (_, i) => +(a * Math.pow(b / a, i / (n - 1))).toPrecision(3));
 const KNOBS = [
   { id: 'model', group: 'Workload', label: 'Model', type: 'select', options: DATA.models.map(m => m.name) },
-  { id: 'batch', group: 'Workload', label: 'Batch size (sequences per pass)', type: 'range', values: [1, 2, 4, 8, 16, 32, 64] },
-  { id: 'prompt', group: 'Workload', label: 'Prompt tokens (prefill)', type: 'range', values: [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768] },
-  { id: 'output', group: 'Workload', label: 'Generated tokens (decode)', type: 'range', values: [1, 16, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072] },
+  { id: 'batch', group: 'Workload', label: 'Batch size', type: 'range', values: [1, 2, 4, 8, 16, 32, 64] },
+  { id: 'prompt', group: 'Workload', label: 'Prompt tokens', type: 'range', values: [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768] },
+  { id: 'output', group: 'Workload', label: 'Output tokens', type: 'range', values: [1, 16, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072] },
   { id: 'wFmt', group: 'Workload', label: 'Weight format', type: 'seg', options: ['bf16', 'int8', 'mxfp4'], names: ['BF16', 'INT8', 'MXFP4'] },
   { id: 'kvFmt', group: 'Workload', label: 'KV-cache format', type: 'seg', options: ['same', 'bf16', 'int8', 'mxfp4'], names: ['Same', 'BF16', 'INT8', 'MXFP4'] },
-  { id: 'memBW', group: 'System', label: 'Memory bandwidth, total (GB/s)', type: 'range', values: [6.4, 12.8, 25.6, 51.2, 102.4, 204.8, 409.6, 819.2, 1638.4, 4096] },
+  { id: 'memBW', group: 'System', label: 'Memory BW (GB/s)', type: 'range', values: [6.4, 12.8, 25.6, 51.2, 102.4, 204.8, 409.6, 819.2, 1638.4, 4096] },
   { id: 'chiplets', group: 'System', label: 'Chiplets', type: 'range', values: [1, 2, 4, 8, 16] },
   { id: 'macsPerChiplet', group: 'System', label: 'MACs per chiplet', type: 'range', values: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096] },
-  { id: 'parallel', group: 'System', label: 'Split across chiplets', type: 'seg', options: ['tp', 'pp'], names: ['Tensor parallel', 'Pipeline'] },
-  { id: 'linkBW', group: 'System', label: 'Chiplet-to-chiplet bandwidth, per link (GB/s)', type: 'range', values: [0.26, 0.52, 1.04, 2.08, 4.16, 8, 16, 32, 64, 128, 256], src: 'PISTIL measured 1.3 B/cycle = 1.04 GB/s' },
-  { id: 'reconfig', group: 'System', label: 'Reconfigurability', type: 'seg', options: ['fixed', 'later'], names: ['Fixed designs', 'Reconfigurable (later)'], disabled: ['later'] },
-  { id: 'linkLatNs', group: 'Energy and link constants', label: 'Link latency per hop (ns)', type: 'number', step: 10, src: 'PISTIL measured 104 cycles' },
-  { id: 'linkPJbit', group: 'Energy and link constants', label: 'Link energy (pJ/bit)', type: 'number', step: 0.1, src: 'PISTIL measured, die-to-die link' },
-  { id: 'dramPJbit', group: 'Energy and link constants', label: 'DRAM energy (pJ/bit)', type: 'number', step: 0.1, src: 'PISTIL measured RPC-DRAM read (Python model: 4.0)' },
-  { id: 'sramKiB', group: 'Energy and link constants', label: 'SRAM per chiplet (KiB)', type: 'number', step: 32, src: 'area and leakage only; traffic assumes perfect tiling' },
+  { id: 'parallel', group: 'System', label: 'Parallelism', type: 'seg', options: ['tp', 'pp'], names: ['Tensor parallel', 'Pipeline'] },
+  { id: 'linkBW', group: 'System', label: 'Link BW (GB/s)', type: 'range', values: [0.26, 0.52, 1.04, 2.08, 4.16, 8, 16, 32, 64, 128, 256], src: 'PISTIL measured' },
+  { id: 'reconfig', group: 'System', label: 'Reconfigurability', type: 'seg', options: ['fixed', 'later'], names: ['Fixed', 'Reconfigurable (later)'], disabled: ['later'] },
+  { id: 'linkLatNs', group: 'Constants', label: 'Link latency (ns/hop)', type: 'number', step: 10, src: 'PISTIL measured' },
+  { id: 'linkPJbit', group: 'Constants', label: 'Link energy (pJ/bit)', type: 'number', step: 0.1, src: 'PISTIL measured' },
+  { id: 'dramPJbit', group: 'Constants', label: 'DRAM energy (pJ/bit)', type: 'number', step: 0.1, src: 'PISTIL measured' },
+  { id: 'sramKiB', group: 'Constants', label: 'SRAM per chiplet (KiB)', type: 'number', step: 32, src: 'area and leakage only' },
 ];
 const DEFAULTS = { model: 'Llama-3.2-1B', batch: 1, prompt: 512, output: 256, wFmt: 'mxfp4', kvFmt: 'same', memBW: 51.2,
   chiplets: 4, macsPerChiplet: 64, parallel: 'tp', linkBW: 1.04, reconfig: 'fixed', linkLatNs: 130, linkPJbit: 15.8,
@@ -27,18 +27,18 @@ const DEFAULTS = { model: 'Llama-3.2-1B', batch: 1, prompt: 512, output: 256, wF
 const SWEEPABLE = ['memBW', 'macsPerChiplet', 'chiplets', 'batch', 'linkBW', 'prompt', 'output'];
 
 const METRICS = {
-  throughput: { label: 'Throughput (generated tokens/s)', get: r => r.throughput, better: 'high' },
-  energy: { label: 'Energy per generated token (mJ)', get: r => r.energyPerToken_J * 1e3, better: 'low' },
-  onchip: { label: 'On-chip energy per token (mJ)', get: r => r.onchipPerToken_J * 1e3, better: 'low' },
-  tpot: { label: 'Time per output token (ms)', get: r => r.tpot_s * 1e3, better: 'low' },
-  ttft: { label: 'Time to first token (ms)', get: r => r.ttft_s * 1e3, better: 'low' },
+  throughput: { label: 'Throughput (tok/s)', get: r => r.throughput, better: 'high' },
+  energy: { label: 'Energy/token (mJ)', get: r => r.energyPerToken_J * 1e3, better: 'low' },
+  onchip: { label: 'On-chip energy/token (mJ)', get: r => r.onchipPerToken_J * 1e3, better: 'low' },
+  tpot: { label: 'TPOT (ms)', get: r => r.tpot_s * 1e3, better: 'low' },
+  ttft: { label: 'TTFT (ms)', get: r => r.ttft_s * 1e3, better: 'low' },
   request: { label: 'Request latency (s)', get: r => r.request_s, better: 'low' },
   tokj: { label: 'Tokens per joule', get: r => 1 / r.energyPerToken_J, better: 'high' },
-  power: { label: 'Average power (W)', get: r => r.power_W, better: 'low' },
-  area: { label: 'Silicon area, all chiplets (mm²)', get: r => r.area_mm2, better: 'low' },
-  util: { label: 'MAC utilization (%)', get: r => 100 * r.utilization, better: 'high' },
+  power: { label: 'Power (W)', get: r => r.power_W, better: 'low' },
+  area: { label: 'Area (mm²)', get: r => r.area_mm2, better: 'low' },
+  util: { label: 'Utilization (%)', get: r => 100 * r.utilization, better: 'high' },
 };
-const PARTS = [['datapath', 'Datapath (MACs, registers, idle PEs)'], ['sram', 'SRAM'], ['dram', 'DRAM'], ['link', 'Chiplet links'], ['static', 'Leakage and waiting']];
+const PARTS = [['datapath', 'Datapath'], ['sram', 'SRAM'], ['dram', 'DRAM'], ['link', 'Links'], ['static', 'Static']];
 const FAMILY = { os: { name: 'OS arrays', color: 'var(--f-os)' }, pistil: { name: 'PISTIL VMACs', color: 'var(--f-pistil)' },
                  eqreg: { name: 'VMAC, OS-equal registers', color: 'var(--f-eqreg)' } };
 const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'tridown'];
@@ -98,7 +98,7 @@ function showTip(html, ev) {
 const hideTip = () => { tip.style.display = 'none'; };
 function tipFor(r) {
   const rows = Object.values(METRICS).map(m => `<tr><td>${m.label}</td><td>${fmt(m.get(r))}</td></tr>`).join('');
-  return `<b>${r.design.label}</b><br><span style="color:var(--fg-2)">${r.shape} per chiplet${r.extrapolated ? ' · energy extrapolated from 256 MACs' : ''}</span><table>${rows}</table>`;
+  return `<b>${r.design.label}</b><br><span style="color:var(--fg-2)">${r.shape} per chiplet</span><table>${rows}</table>`;
 }
 function params(over = {}) {
   const p = { ...S, ...over };
@@ -158,8 +158,8 @@ function updateVals() {
     v.textContent = k.type === 'range' ? (+S[k.id]).toLocaleString() : '';
   }
   const tot = S.chiplets * S.macsPerChiplet;
-  $('v-macsPerChiplet').textContent = `${S.macsPerChiplet} (total ${tot.toLocaleString()})`;
-  $('v-memBW').textContent = `${S.memBW} (${fmt(S.memBW / S.chiplets)} per chiplet)`;
+  $('v-macsPerChiplet').textContent = `${S.macsPerChiplet} (${tot.toLocaleString()} total)`;
+  $('v-memBW').textContent = `${S.memBW} (${fmt(S.memBW / S.chiplets)}/chiplet)`;
 }
 function set(id, v) {
   S[id] = v;
@@ -305,7 +305,7 @@ function drawBars(res) {
     el('line', { x1: xs.map(t), x2: xs.map(t), y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--grid)' }, f.svg);
     el('text', { x: xs.map(t), y: f.m.t + f.ih + 14, 'text-anchor': 'middle' }, f.svg).textContent = xs.ticks.fmt(t);
   }
-  el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = 'Energy per generated token (mJ)';
+  el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = 'Energy/token (mJ)';
   rows.forEach((r, i) => {
     const y = f.m.t + i * rowH + 4, h = rowH - 8;
     symbol(member[r.id], f.m.l - 218, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
@@ -324,7 +324,7 @@ function drawBars(res) {
 }
 
 function drawTable(res) {
-  const cols = [['design', 'Design'], ['shape', 'Shape per chiplet'], ...Object.entries(METRICS).map(([k, m]) => [k, m.label]), ['comm', 'Link time (%)'], ['prefill', 'Prefill time (%)']];
+  const cols = [['design', 'Design'], ['shape', 'Shape'], ...Object.entries(METRICS).map(([k, m]) => [k, m.label]), ['comm', 'Link time (%)'], ['prefill', 'Prefill time (%)']];
   const val = (r, k) => k === 'design' ? r.design.label : k === 'shape' ? r.shape : k === 'comm' ? 100 * r.commShare : k === 'prefill' ? 100 * r.prefillShare : METRICS[k].get(r);
   const rows = res.filter(r => !r.invalid).slice().sort((a, b) => {
     const x = val(a, S.sortKey), y = val(b, S.sortKey);
@@ -348,13 +348,13 @@ function drawTable(res) {
 function drawTiles(res) {
   const vis = res.filter(visible);
   const best = (m, dir) => vis.reduce((b, r) => (b === null || (dir === 'high' ? METRICS[m].get(r) > METRICS[m].get(b) : METRICS[m].get(r) < METRICS[m].get(b)) ? r : b), null);
-  const tiles = [['throughput', 'Highest throughput', 'tokens/s'], ['energy', 'Lowest energy per token', 'mJ'], ['tpot', 'Fastest time per token', 'ms'], ['area', 'Smallest area', 'mm²']];
+  const tiles = [['throughput', 'Best throughput', 'tok/s'], ['energy', 'Lowest energy/token', 'mJ'], ['tpot', 'Lowest TPOT', 'ms'], ['area', 'Smallest area', 'mm²']];
   $('tiles').innerHTML = tiles.map(([m, k, u]) => {
     const r = best(m, METRICS[m].better);
     if (!r) return '';
     const v = METRICS[m].get(r);
     const tied = vis.filter(x => Math.abs(METRICS[m].get(x) - v) <= 1e-3 * Math.abs(v));
-    const who = tied.length > 1 ? `${tied[0].design.label} and ${tied.length - 1} other${tied.length > 2 ? 's' : ''} (tied)` : r.design.label;
+    const who = tied.length > 1 ? `${tied[0].design.label} +${tied.length - 1} tied` : r.design.label;
     const all = tied.map(x => x.design.label).join(', ');
     return `<div class="tile" title="${all}"><div class="k">${k}</div><div class="v">${fmt(v)} ${u}</div><div class="d">${who}</div></div>`;
   }).join('');
@@ -362,26 +362,23 @@ function drawTiles(res) {
 
 function drawWarnings(res) {
   const w = [];
-  if (S.macsPerChiplet !== 256) w.push(`Energy and area are measured at 256 MACs per chiplet and scaled per MAC to ${S.macsPerChiplet}. Treat them as extrapolated.`);
   const inv = res.filter(r => r.invalid);
-  if (inv.length) w.push(`Not shown: ${inv.map(r => r.design.label).join(', ')} (${inv[0].invalid}).`);
+  if (inv.length) w.push(`Hidden (too few MACs): ${inv.map(r => r.design.label).join(', ')}`);
   const idle = Math.max(...res.filter(r => !r.invalid).map(r => r.idleChiplets));
-  if (S.chiplets > 1 && S.parallel === 'tp' && idle > 0.01) w.push(`Attention has fewer head or sequence instances than chiplets divide evenly: ${(100 * idle).toFixed(0)}% of chiplets sit idle during attention.`);
-  if (S.chiplets > 1 && S.parallel === 'pp') w.push(`Pipeline mode keeps one micro-batch of ${S.batch} per stage in flight (${S.chiplets * S.batch} sequences). Time per token is the steady-state traversal (chiplets × slowest stage); the LM head sits on the last stage.`);
-  if (S.parallel === 'pp' && S.chiplets > nLayers) w.push('More chiplets than layers: some pipeline stages are empty.');
+  if (S.chiplets > 1 && S.parallel === 'tp' && idle > 0.01) w.push(`${(100 * idle).toFixed(0)}% of chiplets idle during attention`);
+  if (S.chiplets > 1 && S.parallel === 'pp') w.push(`${S.chiplets * S.batch} sequences in flight`);
+  if (S.parallel === 'pp' && S.chiplets > nLayers) w.push('Some pipeline stages are empty');
   $('warns').innerHTML = w.map(x => `<div class="warn">${x}</div>`).join('');
 }
 
 function drawNotes() {
-  const d0 = DATA.designs.find(d => d.id === 'OS16');
-  $('notes').innerHTML = `<h3 style="color:var(--fg);margin:0 0 6px;font-size:15px">How this is computed</h3><ul>
-  <li><b>Latency</b>: the cost model's analytical pipeline (pe_configs/costmodel/latency_model.py), ported to JavaScript and checked against the Python model on 900 cases (worst difference 4×10⁻⁶). Perfect tiling: every weight, KV and activation byte crosses DRAM once per pass. 0.8 GHz, 80-cycle first DRAM access per GEMM.</li>
-  <li><b>Workload</b>: every GEMM of a prefill or a decode step (QKV, attention, output projection, FFN or MoE experts, LM head); norms, softmax and sampling are not counted. Decode is evaluated at the mean context, prompt + generated/2. Prefill is chunked causal attention in ${DATA.chunk}-token chunks.</li>
-  <li><b>Energy</b>: ${DATA.source}. Datapath energy per MAC is the measured whole-block number for each design (${d0.energy.bf16.source} for the OS 16-row array); idle PEs are clock-gated at the block's measured idle power; PISTIL and weight-buffer VMACs are the measured 8-lane dot unit adjusted by register bits. SRAM ${DATA.sram.read_pJ_B.toFixed(2)} pJ/B read, ${DATA.sram.write_pJ_B.toFixed(2)} pJ/B write, plus bank mux. Leakage at 25 °C. No wire energy, no glitch power (logic energy is a lower bound).</li>
-  <li><b>Chiplets</b>: each chiplet has its own DRAM channel (total bandwidth ÷ chiplets). Tensor parallel splits QKV, FFN gate/up and the LM head by columns, the output projection and FFN down by rows with a ring all-reduce after each (2 per layer), and attention by KV heads and sequences; with fewer instances than chiplets the context (decode) or query rows (prefill) are split, with a softmax combine or K/V all-gather. Pipeline parallel gives each chiplet a block of layers. Link time is not overlapped with compute.</li>
-  <li><b>Defaults</b> are PISTIL's package: 4 chiplets × 64 BF16-lane MACs, 51.2 GB/s RPC-DRAM, and the chiplet link, link energy and DRAM energy measured on PISTIL silicon (MICRO'26 paper, Figs. 10–11). The Python cost model still uses 4.0 pJ/bit for DRAM.</li>
-  <li><b>MACs per chiplet</b>: OS arrays keep their row count and widen; VMACs add groups of 8 units × 8 lanes. Synthesis energy exists only at 256 MACs, so other sizes are scaled per MAC.</li>
-  <li><b>Not modeled yet</b>: reconfigurable designs, overlap of link traffic with compute, DRAM capacity limits.</li></ul>`;
+  $('notes').innerHTML = `<h3 style="color:var(--fg);margin:0 0 6px;font-size:15px">Model</h3><ul>
+  <li>Latency: JS port of latency_model.py (matches Python to 4×10⁻⁶); perfect tiling; every GEMM of prefill and decode.</li>
+  <li>Decode at mean context (prompt + output/2); prefill in ${DATA.chunk}-token chunks.</li>
+  <li>Energy: N16 synthesis per design, measured at 256 MACs/chiplet and scaled per MAC; idle PEs gated; 25 °C leakage; no wires.</li>
+  <li>Tensor parallel: 2 ring all-reduces per layer, attention split by heads or sequence. Pipeline: layers split, LM head on last stage. Link time not overlapped.</li>
+  <li>Defaults: PISTIL (4 × 64 MACs, 51.2 GB/s, measured link and DRAM energy).</li>
+  <li>Not modeled: reconfiguration, DRAM capacity.</li></ul>`;
 }
 
 function render() {

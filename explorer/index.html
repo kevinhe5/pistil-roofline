@@ -102,7 +102,7 @@ table.data th.sorted::after { content: " ▾"; }
 <body>
 <header>
   <h1>PISTIL design-space explorer</h1>
-  <span class="sub">Throughput, latency and energy per token of VMAC and systolic-array designs · TSMC N16 synthesis energy · analytical latency model</span>
+  <span class="sub">N16 synthesis energy · analytical latency</span>
   <span class="right">
     <a href="../" style="align-self:center;color:var(--fg-2);font-size:13px;margin-right:6px">Roofline viewer</a>
     <button id="preset">PISTIL defaults</button>
@@ -120,24 +120,22 @@ table.data th.sorted::after { content: " ▾"; }
     <div class="warns" id="warns"></div>
     <div class="card">
       <h3 id="sc-title">Energy per token vs throughput</h3>
-      <div class="cap">One point per design at the current settings. Ringed points are Pareto-optimal for the two axes.</div>
+      <div class="cap">Ringed = Pareto-optimal</div>
       <div class="row">x <select id="sc-x"></select> y <select id="sc-y"></select></div>
       <div id="scatter"></div>
     </div>
     <div class="card">
       <h3 id="sw-title">Sweep</h3>
-      <div class="cap">Vary one setting, keep the others. The vertical line marks the current value.</div>
+      <div class="cap">Dotted line = current value</div>
       <div class="row">sweep <select id="sw-knob"></select> show <select id="sw-metric"></select></div>
       <div id="sweep"></div>
     </div>
     <div class="card">
-      <h3>Where the energy goes</h3>
-      <div class="cap">Energy per generated token, prefill included, split by component.</div>
+      <h3>Energy breakdown</h3>
       <div id="bars"></div>
     </div>
     <div class="card">
-      <h3>All numbers</h3>
-      <div class="cap">Click a column to sort.</div>
+      <h3>Table</h3>
       <div class="scroll" id="table"></div>
     </div>
     <div class="card notes" id="notes"></div>
