@@ -1,10 +1,13 @@
 // Design-space explorer engine (Jan 1, 2027).
 // Port of pe_configs/costmodel: latency_model.py (os_cycles with OS_OVERLAP_FOLDS, vmac_cycles with
 // VMAC_ACT_STRIPE = 64, vmac_wbuf_cycles, partitioned, evaluate), passes.pass_gemms and
-// n16.cell_energy. Cross-checked against the Python model by check_engine.mjs.
+// n16.cell_energy. Reconfigurable families S04-S13 (except S06) via parseConfig (port of parse_config);
+// a reconfigurable design runs each GEMM on its fastest runtime configuration.
+// Cross-checked against the Python model by check_engine.mjs.
 // New here (not in the Python model): chiplets, tensor / pipeline parallelism, chiplet links,
 // request-level metrics (prompt + generated tokens).
 import { DATA } from './data.js';
+import { RECONFIG } from './reconfig_configs.js';
 
 const ceil = (a, b) => Math.ceil(a / b);
 const FREQ = DATA.freq_ghz * 1e9;             // cycles per second
@@ -58,6 +61,158 @@ function partitioned(M, N, K, arrays, fn) {
   return best;
 }
 
+// ----------------------------------------------------------------- reconfigurable families (Jan 1, 2027)
+// latency_model.py ws_cycles, is_cycles, gemv_mode_cycles, desa_cycles, best_df, splitk_cycles, parse_config.
+function wsCycles(M, N, K, R, C) {
+  const folds = ceil(K, R) * ceil(N, C);
+  return Work(folds * (R + M + R + C - 2), folds, M * K * ceil(N, C), K * N, M * N * (2 * ceil(K, R) - 2));
+}
+
+function isCycles(M, N, K, R, C) {
+  const folds = ceil(K, R) * ceil(M, C);
+  return Work(folds * (R + N + R + C - 2), folds * N, M * K, K * N * ceil(M, C), M * N * (2 * ceil(K, R) - 2));
+}
+
+function gemvModeCycles(M, N, K, R, C) {
+  const tiles = ceil(N, R) * ceil(K, C);
+  return Work(M * tiles + R + C, tiles, M * K * ceil(N, R), M * K * N, 0);
+}
+
+// Fill/drain paid once; OS cycles are fo*K + R + C - 2 whatever OS_OVERLAP_FOLDS is (Python overrides c).
+function desaCycles(M, N, K, R, C) {
+  const o = osCycles(M, N, K, R, C), w = wsCycles(M, N, K, R, C);
+  o.c = ceil(M, R) * ceil(N, C) * K + R + C - 2;
+  w.c = ceil(K, R) * ceil(N, C) * (R + M) + R + C - 2;
+  return o.c <= w.c ? o : w;
+}
+
+const DF = { OS: osCycles, WS: wsCycles, IS: isCycles };
+
+function bestDf(dfs) {                          // min by compute cycles, ties: first listed
+  return (M, N, K, R, C) => {
+    let best = null;
+    for (const d of dfs) { const w = DF[d](M, N, K, R, C); if (best === null || w.c < best.c) best = w; }
+    return best;
+  };
+}
+
+function splitkCycles(M, N, K, R, C, cores, s) {
+  const groups = Math.floor(cores / s);
+  const tiles = ceil(M, R) * ceil(N, C);
+  const per = ceil(K, s) + R + C - 2 + Math.ceil(Math.log2(s));
+  const rounds = ceil(tiles, groups);
+  return Work(rounds * per, rounds * ceil(K, s), M * K * ceil(N, C), K * N * ceil(M, R), 0);
+}
+
+const SHAPE_RE = /^(\d+)x(\d+)$/, MULTI_RE = /^([\d,]+) x \((\d+)x(\d+)\)$/;
+
+// Port of latency_model.parse_config. row: { 'Experiment ID', 'Config ID', 'Configuration', 'Mode / dataflow',
+// 'Total MACs' } (strings, as in mac_shape_ids_256.csv). Optional extra fields for scaled configurations:
+//   core: DynaCore split-K core size, [R, C] or 'RxC' (default: 32x32 if Total MACs == 16384 else 4x4, as Python);
+//   cores: DynaCore core count (default 16, as Python).
+// Returns fn(M, N, K) -> Work, or throws for an unsupported family.
+export function parseConfig(row) {
+  const cid = row['Config ID'], fam = parseInt(cid.slice(1), 10);
+  const conf = String(row['Configuration']).trim(), mode = String(row['Mode / dataflow']).trim();
+  const single = fn => {
+    const m = conf.match(SHAPE_RE);
+    if (!m) throw new Error(`parseConfig: bad shape '${conf}'`);
+    const R = +m[1], C = +m[2];
+    return (M, N, K) => fn(M, N, K, R, C);
+  };
+  const multi = fn => {
+    const arrays = [];
+    for (const part0 of conf.split(' + ')) {
+      const part = part0.trim(), m1 = part.match(MULTI_RE), m2 = part.match(SHAPE_RE);
+      if (m1) { const n = +m1[1].replace(/,/g, ''); for (let i = 0; i < n; i++) arrays.push([+m1[2], +m1[3]]); }
+      else if (m2) arrays.push([+m2[1], +m2[2]]);
+      else throw new Error(`parseConfig: bad part '${part}'`);
+    }
+    return (M, N, K) => partitioned(M, N, K, arrays, fn);
+  };
+  const isMulti = conf.includes(' x (') || conf.includes(' + ');
+  switch (fam) {
+    case 1: return single(vmacCycles);
+    case 2: return single(osCycles);
+    case 3: return single(wsCycles);
+    case 4: return single(mode.includes('GEMV') ? gemvModeCycles : osCycles);
+    case 5: {                                   // "8x128 VMAC + 120x128 array": N split searched in 64ths
+      const sh = [...conf.matchAll(/(\d+)x(\d+)/g)];
+      const vR = +sh[0][1], vC = +sh[0][2], aR = +sh[1][1], aC = +sh[1][2];
+      return (M, N, K) => {
+        let best = null;
+        for (let i = 0; i <= 64; i++) {
+          const nv = Math.floor(N * i / 64), parts = [];
+          if (nv) parts.push(vmacCycles(M, nv, K, vR, vC));
+          if (N - nv) parts.push(osCycles(M, N - nv, K, aR, aC));
+          const cand = combine(parts);
+          if (best === null || cand.c < best.c) best = cand;
+        }
+        return best;
+      };
+    }
+    case 7: case 11: return isMulti ? multi(osCycles) : single(osCycles);   // SISA slabs, SARA cells (OS)
+    case 8: { const fn = bestDf(['OS', 'WS', 'IS']); return isMulti ? multi(fn) : single(fn); }  // LizTail
+    case 9: return isMulti ? multi(wsCycles) : single(wsCycles);             // Planaria (WS)
+    case 10: {                                                               // DynaCore (OS assumed)
+      const cores = row.cores ? +row.cores : 16;
+      if (mode.includes('Split-K')) {
+        const s = +conf.match(/K split across (\d+) cores/)[1];
+        let R, C;
+        if (row.core) [R, C] = Array.isArray(row.core) ? row.core.map(Number) : String(row.core).split('x').map(Number);
+        else R = C = Number(row['Total MACs']) === 16384 ? 32 : 4;
+        return (M, N, K) => splitkCycles(M, N, K, R, C, cores, s);
+      }
+      return multi(osCycles);
+    }
+    case 12: {
+      const df = { 'Weight stationary': 'WS', 'Output stationary': 'OS', 'Input stationary': 'IS' }[mode];
+      return single(DF[df]);
+    }
+    case 13: return single(desaCycles);
+    case 14: { const arrays = Array(4).fill([8, 8]); return (M, N, K) => partitioned(M, N, K, arrays, vmacCycles); }
+  }
+  throw new Error(`parseConfig: unsupported family ${cid} (${row['Experiment ID']})`);
+}
+
+// passes.runnable, per GEMM: GEMV mode (S04) only for M <= 8; the attention engine (S06) never.
+function maxMOf(row) {
+  const fam = parseInt(row['Config ID'].slice(1), 10);
+  if (fam === 6) return 0;
+  if (fam === 4 && String(row['Mode / dataflow']).includes('GEMV')) return 8;
+  return Infinity;
+}
+
+// Configuration rows of a reconfigurable design at `macs` MACs (null = design not available there).
+// Default: the 256-MAC rows of mac_shape_ids_256.csv exported by build_data.py. A scaling generator can
+// replace it with setReconfigConfigs(fn), fn(designId, macs) -> rows | null (rows as parseConfig takes).
+function defaultReconfigConfigs(designId, macs) {
+  const d = DATA.reconfig.find(x => x.id === designId);
+  return d && macs === d.macs ? d.configs : null;
+}
+export let reconfigConfigs = defaultReconfigConfigs;
+export function setReconfigConfigs(fn) { reconfigConfigs = fn || defaultReconfigConfigs; }
+
+// Scaled configurations (reconfig_scaling.py via build_reconfig.py): each family's structure at 16..4096 MACs.
+// At 256 MACs they are identical to mac_shape_ids_256.csv. S05 has two physical splits, one design each.
+const RC = { HSA: ['04'], VSA4: ['05', 0], VSA8: ['05', 1], SISA: ['07'], LIZTAIL: ['08'], PLANARIA: ['09'],
+             DYNACORE: ['10'], SARA: ['11'], REDAS: ['12'], DESA: ['13'] };
+const RC_NAME = { HSA: 'HSA (OS + GEMV mode)', VSA4: 'VMAC + OS split', VSA8: 'VMAC + OS split', SISA: 'SISA', LIZTAIL: 'LizTail',
+                  PLANARIA: 'Planaria', DYNACORE: 'DynaCore', SARA: 'SARA', REDAS: 'ReDas (PE bypass)', DESA: 'DESA (hybrid OS/WS)' };
+function scaledReconfigConfigs(id, macs) {
+  const [f, idx] = RC[id] || [];
+  const e = f && RECONFIG[f] && RECONFIG[f][macs];
+  if (!e || !e.rows.length) return null;
+  return idx === undefined ? e.rows : (e.rows[idx] ? [e.rows[idx]] : null);
+}
+function reconfigLabel(id, macs) {
+  const [f, idx] = RC[id];
+  const e = RECONFIG[f][macs];
+  const detail = idx === undefined ? e.physical : e.rows[idx].Configuration.replace(' array', '');
+  return { label: `${RC_NAME[id]}: ${detail}`, physical: e.physical };
+}
+setReconfigConfigs(scaledReconfigConfigs);
+
 // Designs available on a chiplet with `macs` MACs (Jan 1, 2027: the set scales with the MAC count).
 //   OS arrays: one R x C shape per power-of-two row count R = 1 .. sqrt(macs) (no tall arrays). Energy per MAC is the
 //     measured 256-MAC array with the same row count; rows above 16 reuse the 16-row array's per-MAC energy.
@@ -74,11 +229,37 @@ export function designsFor(macs) {
   if (macs % 8 === 0) for (const d of DATA.designs) out.push(d);
   for (const L of [16, 32, 64, 128]) if (L <= macs && macs % L === 0)
     out.push({ id: `V${L}`, label: `VMAC ${macs / L}×${L}`, family: 'vmac', kind: 'vmac', lanes: L, energy: DATA.vmac_lanes[L] });
+  for (const d of DATA.reconfig || []) {          // reconfigurable designs (kind 'reconfig')
+    const rows = reconfigConfigs(d.id, macs);
+    if (rows && rows.length) out.push(reconfigConfigs === scaledReconfigConfigs ? { ...d, ...reconfigLabel(d.id, macs) } : d);
+  }
   return out;
+}
+
+// A reconfigurable design on one chiplet: each configuration row becomes { row, fn, maxM }. inst.fn(M, N, K, score)
+// returns the Work of the configuration with the lowest score(work) among those runnable at this M (ties: first
+// row). evalList passes score = the GEMM's rounded latency (as vmac_vs_sa.run picks by evaluate's
+// latency_cycles); without a score the fewest compute cycles win.
+function instantiateReconfig(design, macs) {
+  const rows = reconfigConfigs(design.id, macs);
+  if (!rows || !rows.length) return null;
+  const configs = rows.map(row => ({ row, fn: parseConfig(row), maxM: maxMOf(row) }));
+  const fn = (M, N, K, score = w => w.c) => {
+    let best = null, bestS = Infinity;
+    for (const cfg of configs) {
+      if (M > cfg.maxM) continue;
+      const w = cfg.fn(M, N, K), s = score(w);
+      if (best === null || s < bestS) { best = w; bestS = s; best.config = cfg.row['Experiment ID']; }
+    }
+    return best;
+  };
+  const tot = Number(rows[0]['Total MACs']) || macs;
+  return { macs: tot, shape: `${design.physical ? design.physical + ', ' : ''}${configs.length} configuration${configs.length > 1 ? 's' : ''}`, configs, fn, reconfig: true };
 }
 
 // A design instantiated on one chiplet with `macs` MACs. Returns null if the shape does not fit.
 export function instantiate(design, macs) {
+  if (design.kind === 'reconfig') return instantiateReconfig(design, macs);
   if (design.kind === 'os') {
     const R = design.rows;
     if (macs < R) return null;
@@ -201,13 +382,14 @@ function evalList(list, ctx) {
   const cache = new Map();
   for (const [, M, N, K, c, kind] of list) {
     if (!c || M <= 0 || N <= 0 || K <= 0) continue;
-    const key = `${M},${N},${K}`;
-    let w = cache.get(key);
-    if (!w) { w = ctx.inst.fn(M, N, K); cache.set(key, w); }
     const bA = B.BF16, bO = B.BF16;
     const bB = kind === 'act' ? B.BF16 : B[(kind === 'kv' ? ctx.kvFmt : ctx.wFmt).toUpperCase()];
     const dram = dramBytes(M, N, K, bA, bB, bO);
-    const lat = Math.round(DATA.dram_latency_cycles + pipeline(w.c, dram / bpc, w.n));
+    const latOf = w => Math.round(DATA.dram_latency_cycles + pipeline(w.c, dram / bpc, w.n));
+    const key = `${M},${N},${K},${bB}`;
+    let w = cache.get(key);
+    if (!w) { w = ctx.inst.fn(M, N, K, latOf); cache.set(key, w); }   // reconfig: fastest configuration by latOf
+    const lat = latOf(w);
     const useful = M * N * K;
     const sa = w.a * bA, sb = w.b * bB, sp = w.p * 4, so = M * N * bO;
     const reads = sa + sb + sp / 2, writes = sp / 2 + so + dram;

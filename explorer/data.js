@@ -742,5 +742,834 @@ export const DATA = {
     "layers": 54
    }
   }
+ ],
+ "reconfig": [
+  {
+   "id": "HSA",
+   "label": "HSA: OS 16\u00d716 + GEMV mode",
+   "family": "hsa",
+   "kind": "reconfig",
+   "n16_config": "S04",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S04-01",
+     "Config ID": "S04",
+     "Configuration": "16x16",
+     "Mode / dataflow": "Matrix mode (OS)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S04-02",
+     "Config ID": "S04",
+     "Configuration": "16x16",
+     "Mode / dataflow": "GEMV mode",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.75866,
+     "e_idle": 0.014778076171874998,
+     "leak_mw_per_mac": 0.00024483671875,
+     "um2_per_mac": 1364.3210703125,
+     "source": "P022_16x16_bf16"
+    },
+    "int8": {
+     "e_full": 1.758117665568303,
+     "e_idle": 0.014778076171874998,
+     "leak_mw_per_mac": 0.00024483671875,
+     "um2_per_mac": 1424.8122438225241,
+     "source": "P022_16x16_bf16 x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 0.959805,
+     "e_idle": 0.01848076171875,
+     "leak_mw_per_mac": 0.0001481828125,
+     "um2_per_mac": 919.0027109375,
+     "source": "P022_16x16_bf16_mxfp4"
+    }
+   }
+  },
+  {
+   "id": "VSA4",
+   "label": "VMAC 4\u00d716 + OS 12\u00d716",
+   "family": "vmacsa",
+   "kind": "reconfig",
+   "n16_config": "S05-01",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S05-01",
+     "Config ID": "S05",
+     "Configuration": "4x16 VMAC + 12x16 array",
+     "Mode / dataflow": "Dot product + OS",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.74135,
+     "e_idle": 0.011058056640625,
+     "leak_mw_per_mac": 0.000217030078125,
+     "um2_per_mac": 1316.700765625,
+     "source": "P023_v4x16_os12x16_bf16_tp"
+    },
+    "int8": {
+     "e_full": 1.7408130036148912,
+     "e_idle": 0.011058056640625,
+     "leak_mw_per_mac": 0.000217030078125,
+     "um2_per_mac": 1375.0805533504506,
+     "source": "P023_v4x16_os12x16_bf16_tp x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.14329,
+     "e_idle": 0.010985253906249999,
+     "leak_mw_per_mac": 0.000157698046875,
+     "um2_per_mac": 1018.77142578125,
+     "source": "P023_v4x16_os12x16_bf16_mxfp4_tp"
+    }
+   }
+  },
+  {
+   "id": "VSA8",
+   "label": "VMAC 8\u00d716 + OS 8\u00d716",
+   "family": "vmacsa",
+   "kind": "reconfig",
+   "n16_config": "S05-02",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S05-02",
+     "Config ID": "S05",
+     "Configuration": "8x16 VMAC + 8x16 array",
+     "Mode / dataflow": "Dot product + OS",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.71024,
+     "e_idle": 0.009335009765625,
+     "leak_mw_per_mac": 0.000204635546875,
+     "um2_per_mac": 1299.4252890625,
+     "source": "P024_v8x16_os8x16_bf16_tp"
+    },
+    "int8": {
+     "e_full": 1.709712597296541,
+     "e_idle": 0.009335009765625,
+     "leak_mw_per_mac": 0.000204635546875,
+     "um2_per_mac": 1357.0391178997168,
+     "source": "P024_v8x16_os8x16_bf16_tp x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.21639,
+     "e_idle": 0.009283837890624999,
+     "leak_mw_per_mac": 0.000165191015625,
+     "um2_per_mac": 1091.3407421875,
+     "source": "P024_v8x16_os8x16_bf16_mxfp4_tp"
+    }
+   }
+  },
+  {
+   "id": "SISA",
+   "label": "SISA slabs (8 \u00d7 2\u00d716)",
+   "family": "sisa",
+   "kind": "reconfig",
+   "n16_config": "S07",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S07-01",
+     "Config ID": "S07",
+     "Configuration": "16x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-02",
+     "Config ID": "S07",
+     "Configuration": "14x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-03",
+     "Config ID": "S07",
+     "Configuration": "12x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-04",
+     "Config ID": "S07",
+     "Configuration": "10x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-05",
+     "Config ID": "S07",
+     "Configuration": "8x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-06",
+     "Config ID": "S07",
+     "Configuration": "6x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-07",
+     "Config ID": "S07",
+     "Configuration": "4x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-08",
+     "Config ID": "S07",
+     "Configuration": "2x16",
+     "Mode / dataflow": "OS, fused slabs",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-09",
+     "Config ID": "S07",
+     "Configuration": "2 x (8x16)",
+     "Mode / dataflow": "OS, concurrent slab groups",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-10",
+     "Config ID": "S07",
+     "Configuration": "4 x (4x16)",
+     "Mode / dataflow": "OS, concurrent slab groups",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-11",
+     "Config ID": "S07",
+     "Configuration": "8 x (2x16)",
+     "Mode / dataflow": "OS, concurrent slab groups",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S07-12",
+     "Config ID": "S07",
+     "Configuration": "8x16 + 2 x (4x16)",
+     "Mode / dataflow": "OS, concurrent slab groups",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.50244,
+     "e_idle": 0.00968984375,
+     "leak_mw_per_mac": 0.00018720078125,
+     "um2_per_mac": 1110.7147265625,
+     "source": "P027_sisa_bf16"
+    },
+    "int8": {
+     "e_full": 1.5019766785259467,
+     "e_idle": 0.00968984375,
+     "leak_mw_per_mac": 0.00018720078125,
+     "um2_per_mac": 1159.9615194961027,
+     "source": "P027_sisa_bf16 x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.07082,
+     "e_idle": 0.009652587890625,
+     "leak_mw_per_mac": 0.000153825,
+     "um2_per_mac": 930.0541484375,
+     "source": "P027_sisa_bf16_mxfp4"
+    }
+   }
+  },
+  {
+   "id": "LIZTAIL",
+   "label": "LizTail segments (16 \u00d7 16\u00d71)",
+   "family": "liztail",
+   "kind": "reconfig",
+   "n16_config": "S08",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S08-01",
+     "Config ID": "S08",
+     "Configuration": "16x16",
+     "Mode / dataflow": "T-Mode (trim)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-02",
+     "Config ID": "S08",
+     "Configuration": "16x8",
+     "Mode / dataflow": "T-Mode (trim)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-03",
+     "Config ID": "S08",
+     "Configuration": "16x4",
+     "Mode / dataflow": "T-Mode (trim)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-04",
+     "Config ID": "S08",
+     "Configuration": "16x2",
+     "Mode / dataflow": "T-Mode (trim)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-05",
+     "Config ID": "S08",
+     "Configuration": "16x1",
+     "Mode / dataflow": "T-Mode (trim)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-06",
+     "Config ID": "S08",
+     "Configuration": "8x32",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-07",
+     "Config ID": "S08",
+     "Configuration": "32x8",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-08",
+     "Config ID": "S08",
+     "Configuration": "4x64",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-09",
+     "Config ID": "S08",
+     "Configuration": "64x4",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-10",
+     "Config ID": "S08",
+     "Configuration": "2x128",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-11",
+     "Config ID": "S08",
+     "Configuration": "128x2",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-12",
+     "Config ID": "S08",
+     "Configuration": "1x256",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-13",
+     "Config ID": "S08",
+     "Configuration": "256x1",
+     "Mode / dataflow": "E-Mode (extend)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-14",
+     "Config ID": "S08",
+     "Configuration": "2 x (16x8)",
+     "Mode / dataflow": "P-Mode (parallel)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-15",
+     "Config ID": "S08",
+     "Configuration": "4 x (16x4)",
+     "Mode / dataflow": "P-Mode (parallel)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-16",
+     "Config ID": "S08",
+     "Configuration": "8 x (16x2)",
+     "Mode / dataflow": "P-Mode (parallel)",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S08-17",
+     "Config ID": "S08",
+     "Configuration": "16 x (16x1)",
+     "Mode / dataflow": "P-Mode (parallel)",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.52934,
+     "e_idle": 0.011674658203124999,
+     "leak_mw_per_mac": 0.000189833203125,
+     "um2_per_mac": 1123.1591640625,
+     "source": "P028_liztail_bf16"
+    },
+    "int8": {
+     "e_full": 1.52886838312137,
+     "e_idle": 0.011674658203124999,
+     "leak_mw_per_mac": 0.000189833203125,
+     "um2_per_mac": 1172.9577176076095,
+     "source": "P028_liztail_bf16 x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.0907,
+     "e_idle": 0.0116365234375,
+     "leak_mw_per_mac": 0.000155659765625,
+     "um2_per_mac": 938.47470703125,
+     "source": "P028_liztail_bf16_mxfp4"
+    }
+   }
+  },
+  {
+   "id": "PLANARIA",
+   "label": "Planaria subarrays (16 \u00d7 4\u00d74)",
+   "family": "planaria",
+   "kind": "reconfig",
+   "n16_config": "S09",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S09-01",
+     "Config ID": "S09",
+     "Configuration": "16x16",
+     "Mode / dataflow": "WS, fused subarrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-02",
+     "Config ID": "S09",
+     "Configuration": "8x32",
+     "Mode / dataflow": "WS, fused subarrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-03",
+     "Config ID": "S09",
+     "Configuration": "32x8",
+     "Mode / dataflow": "WS, fused subarrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-04",
+     "Config ID": "S09",
+     "Configuration": "4x64",
+     "Mode / dataflow": "WS, fused subarrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-05",
+     "Config ID": "S09",
+     "Configuration": "64x4",
+     "Mode / dataflow": "WS, fused subarrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-06",
+     "Config ID": "S09",
+     "Configuration": "4 x (8x8)",
+     "Mode / dataflow": "WS, concurrent arrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-07",
+     "Config ID": "S09",
+     "Configuration": "4 x (4x16)",
+     "Mode / dataflow": "WS, concurrent arrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-08",
+     "Config ID": "S09",
+     "Configuration": "4 x (16x4)",
+     "Mode / dataflow": "WS, concurrent arrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-09",
+     "Config ID": "S09",
+     "Configuration": "2 x (8x16)",
+     "Mode / dataflow": "WS, concurrent arrays",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S09-10",
+     "Config ID": "S09",
+     "Configuration": "16 x (4x4)",
+     "Mode / dataflow": "WS, concurrent arrays",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 2.02352,
+     "e_idle": 0.008343212890625,
+     "leak_mw_per_mac": 0.000251306640625,
+     "um2_per_mac": 1464.10719921875,
+     "source": "P029_planaria_bf16"
+    },
+    "int8": {
+     "e_full": 2.022895988213056,
+     "e_idle": 0.008343212890625,
+     "leak_mw_per_mac": 0.000251306640625,
+     "um2_per_mac": 1529.0226832293654,
+     "source": "P029_planaria_bf16 x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.31652,
+     "e_idle": 0.008243847656249999,
+     "leak_mw_per_mac": 0.000171933984375,
+     "um2_per_mac": 1074.2703984375,
+     "source": "P029_planaria_bf16_mxfp4"
+    }
+   }
+  },
+  {
+   "id": "DYNACORE",
+   "label": "DynaCore cores (16 \u00d7 4\u00d74)",
+   "family": "dynacore",
+   "kind": "reconfig",
+   "n16_config": "S10",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S10-01",
+     "Config ID": "S10",
+     "Configuration": "16 x (4x4)",
+     "Mode / dataflow": "Separate GEMMs per core",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S10-02",
+     "Config ID": "S10",
+     "Configuration": "16 x (2x8)",
+     "Mode / dataflow": "Separate GEMMs per core",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S10-03",
+     "Config ID": "S10",
+     "Configuration": "16 x (8x2)",
+     "Mode / dataflow": "Separate GEMMs per core",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S10-04",
+     "Config ID": "S10",
+     "Configuration": "1 GEMM, K split across 16 cores",
+     "Mode / dataflow": "Split-K",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S10-05",
+     "Config ID": "S10",
+     "Configuration": "4 GEMMs, K split across 4 cores each",
+     "Mode / dataflow": "Split-K",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.72398,
+     "e_idle": 0.012410693359375,
+     "leak_mw_per_mac": 0.00024118984375,
+     "um2_per_mac": 1397.75625,
+     "source": "P030_dynacore_bf16"
+    },
+    "int8": {
+     "e_full": 1.7234483601642407,
+     "e_idle": 0.012410693359375,
+     "leak_mw_per_mac": 0.00024118984375,
+     "um2_per_mac": 1459.7298702007813,
+     "source": "P030_dynacore_bf16 x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.17631,
+     "e_idle": 0.01234345703125,
+     "leak_mw_per_mac": 0.000184984375,
+     "um2_per_mac": 1155.023953125,
+     "source": "P030_dynacore_bf16_mxfp4"
+    }
+   }
+  },
+  {
+   "id": "SARA",
+   "label": "SARA cells (16 \u00d7 4\u00d74)",
+   "family": "sara",
+   "kind": "reconfig",
+   "n16_config": "S11",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S11-01",
+     "Config ID": "S11",
+     "Configuration": "16x16",
+     "Mode / dataflow": "Scale-up",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S11-02",
+     "Config ID": "S11",
+     "Configuration": "8x32",
+     "Mode / dataflow": "Scale-up",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S11-03",
+     "Config ID": "S11",
+     "Configuration": "32x8",
+     "Mode / dataflow": "Scale-up",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S11-04",
+     "Config ID": "S11",
+     "Configuration": "4x64",
+     "Mode / dataflow": "Scale-up",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S11-05",
+     "Config ID": "S11",
+     "Configuration": "64x4",
+     "Mode / dataflow": "Scale-up",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S11-06",
+     "Config ID": "S11",
+     "Configuration": "4 x (8x8)",
+     "Mode / dataflow": "Scale-out",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S11-07",
+     "Config ID": "S11",
+     "Configuration": "16 x (4x4)",
+     "Mode / dataflow": "Scale-out",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.5089,
+     "e_idle": 0.009813232421874998,
+     "leak_mw_per_mac": 0.000186248046875,
+     "um2_per_mac": 1102.86420703125,
+     "source": "P031_sara_bf16"
+    },
+    "int8": {
+     "e_full": 1.5084346863953308,
+     "e_idle": 0.009813232421874998,
+     "leak_mw_per_mac": 0.000186248046875,
+     "um2_per_mac": 1151.7629241713742,
+     "source": "P031_sara_bf16 x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.07593,
+     "e_idle": 0.009775634765625,
+     "leak_mw_per_mac": 0.00015302421875,
+     "um2_per_mac": 923.79325390625,
+     "source": "P031_sara_bf16_mxfp4"
+    }
+   }
+  },
+  {
+   "id": "REDAS",
+   "label": "ReDas bypass 16\u00d716",
+   "family": "redas",
+   "kind": "reconfig",
+   "n16_config": "S12",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S12-01-WS",
+     "Config ID": "S12",
+     "Configuration": "16x16",
+     "Mode / dataflow": "Weight stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-01-OS",
+     "Config ID": "S12",
+     "Configuration": "16x16",
+     "Mode / dataflow": "Output stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-01-IS",
+     "Config ID": "S12",
+     "Configuration": "16x16",
+     "Mode / dataflow": "Input stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-02-WS",
+     "Config ID": "S12",
+     "Configuration": "8x32",
+     "Mode / dataflow": "Weight stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-02-OS",
+     "Config ID": "S12",
+     "Configuration": "8x32",
+     "Mode / dataflow": "Output stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-02-IS",
+     "Config ID": "S12",
+     "Configuration": "8x32",
+     "Mode / dataflow": "Input stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-03-WS",
+     "Config ID": "S12",
+     "Configuration": "32x8",
+     "Mode / dataflow": "Weight stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-03-OS",
+     "Config ID": "S12",
+     "Configuration": "32x8",
+     "Mode / dataflow": "Output stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-03-IS",
+     "Config ID": "S12",
+     "Configuration": "32x8",
+     "Mode / dataflow": "Input stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-04-WS",
+     "Config ID": "S12",
+     "Configuration": "4x64",
+     "Mode / dataflow": "Weight stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-04-OS",
+     "Config ID": "S12",
+     "Configuration": "4x64",
+     "Mode / dataflow": "Output stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-04-IS",
+     "Config ID": "S12",
+     "Configuration": "4x64",
+     "Mode / dataflow": "Input stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-05-WS",
+     "Config ID": "S12",
+     "Configuration": "64x4",
+     "Mode / dataflow": "Weight stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-05-OS",
+     "Config ID": "S12",
+     "Configuration": "64x4",
+     "Mode / dataflow": "Output stationary",
+     "Total MACs": "256"
+    },
+    {
+     "Experiment ID": "S12-05-IS",
+     "Config ID": "S12",
+     "Configuration": "64x4",
+     "Mode / dataflow": "Input stationary",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.7653,
+     "e_idle": 0.01813486328125,
+     "leak_mw_per_mac": 0.000253055078125,
+     "um2_per_mac": 1433.95940234375,
+     "source": "P032_16x16_bf16_cs"
+    },
+    "int8": {
+     "e_full": 1.7647556179294042,
+     "e_idle": 0.01813486328125,
+     "leak_mw_per_mac": 0.000253055078125,
+     "um2_per_mac": 1497.5381954159977,
+     "source": "P032_16x16_bf16_cs x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.10195,
+     "e_idle": 0.022366601562499998,
+     "leak_mw_per_mac": 0.00018016953125,
+     "um2_per_mac": 1097.1267734375,
+     "source": "P032_16x16_bf16_mxfp4_cs"
+    }
+   }
+  },
+  {
+   "id": "DESA",
+   "label": "DESA hybrid stationary 16\u00d716",
+   "family": "desa",
+   "kind": "reconfig",
+   "n16_config": "S13",
+   "macs": 256,
+   "configs": [
+    {
+     "Experiment ID": "S13-01",
+     "Config ID": "S13",
+     "Configuration": "16x16",
+     "Mode / dataflow": "Per-row OS / WS + tile fusion",
+     "Total MACs": "256"
+    }
+   ],
+   "energy": {
+    "bf16": {
+     "e_full": 1.77121,
+     "e_idle": 0.018143505859375,
+     "leak_mw_per_mac": 0.000242812109375,
+     "um2_per_mac": 1378.053609375,
+     "source": "P033_16x16_bf16_cs"
+    },
+    "int8": {
+     "e_full": 1.770663795407432,
+     "e_idle": 0.018143505859375,
+     "leak_mw_per_mac": 0.000242812109375,
+     "um2_per_mac": 1439.1536552547607,
+     "source": "P033_16x16_bf16_cs x P001 int8/bf16"
+    },
+    "mxfp4": {
+     "e_full": 1.01326,
+     "e_idle": 0.02168857421875,
+     "leak_mw_per_mac": 0.000153223828125,
+     "um2_per_mac": 968.7723515625,
+     "source": "P033_16x16_bf16_mxfp4_cs"
+    }
+   }
+  }
  ]
 };

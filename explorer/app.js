@@ -45,14 +45,18 @@ const lab = m => (!isLLM() && m.vlabel) ? m.vlabel : m.label;
 const LLM_ONLY = new Set(['prompt', 'output', 'kvFmt']);
 const sweepable = () => SWEEPABLE.filter(k => isLLM() || !LLM_ONLY.has(k));
 const PARTS = [['datapath', 'Datapath'], ['sram', 'SRAM'], ['dram', 'DRAM'], ['link', 'Links'], ['static', 'Static']];
-const FAMILY = { os: { name: 'OS arrays', color: 'var(--f-os)' }, pistil: { name: 'PISTIL VMACs', color: 'var(--f-pistil)' },
-                 vmac: { name: 'Wider VMACs', color: 'var(--f-eqreg)' },
+// Three colour groups (the palette validates only three hues for scatter plots); markers tell designs apart.
+const groupOf = d => d.kind === 'reconfig' ? 'reconfig' : d.family === 'os' ? 'os' : 'vmac';
+const FAMILY = { os: { name: 'OS arrays', color: 'var(--f-os)' }, vmac: { name: 'VMACs', color: 'var(--f-pistil)' },
+                 reconfig: { name: 'Reconfigurable', color: 'var(--f-eqreg)' },
                  eqreg: { name: 'VMAC, OS-equal registers', color: 'var(--f-eqreg)' } };
 const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'tridown'];
 const member = {};
 // Fixed per design (never by rank): OS shade and marker follow the row count, VMACs follow their variant.
 const OS_SHAPES = ['circle', 'square', 'triangle', 'diamond', 'tridown', 'plus', 'pentagon'];
-const VAR_SHAPE = { PISTIL: 'circle', W2: 'square', W4: 'triangle', W8: 'diamond', V16: 'circle', V32: 'square', V64: 'triangle', V128: 'diamond' };
+const VAR_SHAPE = { PISTIL: 'circle', W2: 'square', W4: 'triangle', W8: 'diamond', V16: 'tridown', V32: 'plus', V64: 'pentagon', V128: 'star',
+  HSA: 'circle', VSA4: 'square', VSA8: 'triangle', SISA: 'diamond', LIZTAIL: 'tridown', PLANARIA: 'plus', DYNACORE: 'pentagon',
+  SARA: 'star', REDAS: 'hexagon', DESA: 'cross' };
 const shapeOf = d => d.family === 'os' ? OS_SHAPES[Math.log2(d.rows)] : VAR_SHAPE[d.id] || 'circle';
 const designs = () => designsFor(+S.macsPerChiplet);
 
@@ -86,10 +90,13 @@ function symbol(shape, x, y, r, attrs, parent) {
   if (shape === 'tridown') d = `M${x},${y + r * 1.15}L${x + r * 1.05},${y - r * .75}L${x - r * 1.05},${y - r * .75}z`;
   if (shape === 'plus') d = `M${x - r * .35},${y - r * 1.1}h${r * .7}v${r * .75}h${r * .75}v${r * .7}h${-r * .75}v${r * .75}h${-r * .7}v${-r * .75}h${-r * .75}v${-r * .7}h${r * .75}z`;
   if (shape === 'pentagon') d = 'M' + [0, 1, 2, 3, 4].map(i => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return `${x + r * 1.15 * Math.cos(a)},${y + r * 1.15 * Math.sin(a)}`; }).join('L') + 'z';
+  if (shape === 'star') d = 'M' + Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .55 : r * 1.3; return `${x + q * Math.cos(a)},${y + q * Math.sin(a)}`; }).join('L') + 'z';
+  if (shape === 'hexagon') d = 'M' + Array.from({ length: 6 }, (_, i) => { const a = i * Math.PI / 3; return `${x + r * 1.1 * Math.cos(a)},${y + r * 1.1 * Math.sin(a)}`; }).join('L') + 'z';
+  if (shape === 'cross') d = `M${x - r},${y - r * .55}L${x - r * .55},${y - r}L${x},${y - r * .45}L${x + r * .55},${y - r}L${x + r},${y - r * .55}L${x + r * .45},${y}L${x + r},${y + r * .55}L${x + r * .55},${y + r}L${x},${y + r * .45}L${x - r * .55},${y + r}L${x - r},${y + r * .55}L${x - r * .45},${y}z`;
   if (shape === 'diamond') d = `M${x},${y - r * 1.2}L${x + r * 1.2},${y}L${x},${y + r * 1.2}L${x - r * 1.2},${y}z`;
   return el('path', { d, ...attrs }, parent);
 }
-const colorOf = d => d.family === 'os' ? `var(--os-${Math.min(Math.log2(d.rows), 4) + 1})` : FAMILY[d.family].color;
+const colorOf = d => d.family === 'os' ? `var(--os-${Math.min(Math.log2(d.rows), 4) + 1})` : FAMILY[groupOf(d)].color;
 function ticks(lo, hi, n = 5) {
   const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
   const step = [1, 2, 2.5, 5, 10].map(s => s * mag).find(s => span / s <= n) || 10 * mag;
@@ -197,17 +204,28 @@ function set(id, v) {
 // ------------------------------------------------------------------ legend (also the design filter)
 function buildLegend() {
   const box = $('legend'); box.innerHTML = '';
-  let fam = null;
-  for (const d of designs()) {
-    if (d.family !== fam) { fam = d.family; const f = document.createElement('span'); f.className = 'fam'; f.textContent = FAMILY[fam].name; box.appendChild(f); }
-    const it = document.createElement('span'); it.className = 'item' + (S.hidden.includes(d.id) ? ' off' : '');
-    it.setAttribute('role', 'button'); it.title = 'Click to hide or show';
-    const sv = el('svg', { width: 14, height: 14, viewBox: '0 0 14 14' });
-    symbol(shapeOf(d), 7, 7, 4.6, { fill: colorOf(d) }, sv);
-    it.appendChild(sv);
-    it.appendChild(document.createTextNode(d.label));
-    it.onclick = () => { S.hidden = S.hidden.includes(d.id) ? S.hidden.filter(x => x !== d.id) : [...S.hidden, d.id]; buildLegend(); render(); };
-    box.appendChild(it);
+  const all = designs();
+  for (const g of ['os', 'vmac', 'reconfig']) {
+    const members = all.filter(d => groupOf(d) === g);
+    if (!members.length) continue;
+    const f = document.createElement('span'); f.className = 'fam'; f.textContent = FAMILY[g].name;
+    f.style.cursor = 'pointer'; f.title = 'Click to hide or show the whole group';
+    f.onclick = () => {
+      const ids = members.map(d => d.id), allOff = ids.every(id => S.hidden.includes(id));
+      S.hidden = allOff ? S.hidden.filter(id => !ids.includes(id)) : [...new Set([...S.hidden, ...ids])];
+      buildLegend(); render();
+    };
+    box.appendChild(f);
+    for (const d of members) {
+      const it = document.createElement('span'); it.className = 'item' + (S.hidden.includes(d.id) ? ' off' : '');
+      it.setAttribute('role', 'button'); it.title = 'Click to hide or show';
+      const sv = el('svg', { width: 14, height: 14, viewBox: '0 0 14 14' });
+      symbol(shapeOf(d), 7, 7, 4.6, { fill: colorOf(d) }, sv);
+      it.appendChild(sv);
+      it.appendChild(document.createTextNode(d.label));
+      it.onclick = () => { S.hidden = S.hidden.includes(d.id) ? S.hidden.filter(x => x !== d.id) : [...S.hidden, d.id]; buildLegend(); render(); };
+      box.appendChild(it);
+    }
   }
 }
 
@@ -319,7 +337,7 @@ function drawSweep() {
 
 function drawBars(res) {
   const rows = res.filter(visible);
-  const rowH = 26, f = frame($('bars'), rows.length * rowH + 64, { l: 230, r: 70, t: 30, b: 34 });
+  const rowH = 26, f = frame($('bars'), rows.length * rowH + 64, { l: 310, r: 70, t: 30, b: 34 });
   if (!rows.length) return;
   const tot = r => PARTS.reduce((s, [k]) => s + r.breakdown_J[k] * 1e3, 0);
   const xs = linScale(rows.map(tot), f.m.l, f.m.l + f.iw, true);
@@ -337,8 +355,8 @@ function drawBars(res) {
   el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = isLLM() ? 'Energy/token (mJ)' : 'Energy/image (mJ)';
   rows.forEach((r, i) => {
     const y = f.m.t + i * rowH + 4, h = rowH - 8;
-    symbol(shapeOf(r.design), f.m.l - 218, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
-    el('text', { x: f.m.l - 208, y: y + h / 2 + 4, class: 'lab' }, f.svg).textContent = r.design.label;
+    symbol(shapeOf(r.design), f.m.l - 298, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
+    el('text', { x: f.m.l - 288, y: y + h / 2 + 4, class: 'lab' }, f.svg).textContent = r.design.label;
     let x0 = xs.map(0);
     for (const [k, name] of PARTS) {
       const v = r.breakdown_J[k] * 1e3, w = xs.map(v) - xs.map(0);
@@ -393,6 +411,7 @@ function drawNotes() {
   <li>Energy: N16 synthesis per design, measured at 256 MACs/chiplet and scaled per MAC; idle PEs gated; 25 °C leakage; no wires.</li>
   <li>Vision encoders (Qwen3.5 ViTs, Gemma 3 SigLIP at 896 px) and ResNet-50: one pass per batch of images, BF16 activations; metrics per image. ResNet-50 tensor parallel splits each conv by output channels and all-gathers its output.</li>
   <li>Tensor parallel: 2 ring all-reduces per layer, attention split by heads or sequence. Pipeline: layers split, LM head on last stage. Link time not overlapped.</li>
+  <li>Reconfigurable designs (HSA, VMAC + OS split, SISA, LizTail, Planaria, DynaCore, SARA, ReDas, DESA): each GEMM runs on the fastest of the design's runtime configurations; structures scale with MACs per chiplet (at 256 they match the paper grids). Energy per MAC from each design's 256-MAC synthesis.</li>
   <li>Designs scale with MACs per chiplet: OS arrays R×C for R = 1 … √MACs (rows above 16 use the 16-row array's energy per MAC); PISTIL's 8-lane VMAC and weight buffers; VMACs with 16–128 lanes per unit (synthesized dot units).</li>
   <li>Defaults: PISTIL (4 × 64 MACs, 51.2 GB/s, measured link and DRAM energy).</li>
   <li>Not modeled: reconfiguration, DRAM capacity.</li></ul>`;
