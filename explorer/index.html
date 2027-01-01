@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PISTIL design-space explorer</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f9f9f9; --surface: #ffffff; --fg: #191919; --fg-2: #666666; --fg-3: #8b9096;
+  --rule: #e3e5e7; --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+  --chip: #f0f2f4; --chip-on: #191919; --chip-on-fg: #ffffff; --tip: #ffffff; --shadow: rgba(20,24,28,.14);
+  --f-os: #257de0; --f-pistil: #f47230; --f-eqreg: #00b894;
+  --p-datapath: #008a17; --p-sram: #ee7fac; --p-dram: #f2a600; --p-link: #6a4ce2; --p-static: #ec4647;
+  --warn-bg: #fff6e0; --warn-fg: #6b4a00;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #0b0b0b; --surface: #191919; --fg: #efefef; --fg-2: #9c9c9c; --fg-3: #7d838a;
+    --rule: #2c3035; --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --chip: #23272b; --chip-on: #efefef; --chip-on-fg: #141618; --tip: #24282c; --shadow: rgba(0,0,0,.5);
+    --f-os: #338ced; --f-pistil: #e76624; --f-eqreg: #00a888;
+    --p-datapath: #0aac23; --p-sram: #e24d8b; --p-dram: #d28e05; --p-link: #9887ef; --p-static: #eb6263;
+    --warn-bg: #2e2510; --warn-fg: #f3d58a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0b0b; --surface: #191919; --fg: #efefef; --fg-2: #9c9c9c; --fg-3: #7d838a;
+  --rule: #2c3035; --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+  --chip: #23272b; --chip-on: #efefef; --chip-on-fg: #141618; --tip: #24282c; --shadow: rgba(0,0,0,.5);
+  --f-os: #338ced; --f-pistil: #e76624; --f-eqreg: #00a888;
+  --p-datapath: #0aac23; --p-sram: #e24d8b; --p-dram: #d28e05; --p-link: #9887ef; --p-static: #eb6263;
+  --warn-bg: #2e2510; --warn-fg: #f3d58a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); }
+header { padding: 18px 24px 10px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+header h1 { font-size: 20px; margin: 0; font-weight: 650; }
+header .sub { color: var(--fg-2); font-size: 13px; }
+header .right { margin-left: auto; display: flex; gap: 8px; }
+button, select, input { font: inherit; color: var(--fg); }
+button { background: var(--chip); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { border-color: var(--fg-3); }
+.layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 0 24px 32px; }
+@media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+aside { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); margin: 14px 0 6px; font-weight: 600; }
+aside h2:first-child { margin-top: 0; }
+.knob { margin: 8px 0 10px; }
+.knob label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.knob label .val { font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 600; }
+.knob .src { color: var(--fg-3); font-size: 11px; }
+.knob input[type=range] { width: 100%; accent-color: var(--fg); }
+.knob select { width: 100%; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; }
+.knob input[type=number] { width: 100%; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+.seg { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { flex: 1; font-size: 12.5px; white-space: nowrap; border: 0; border-radius: 0; background: var(--surface); padding: 4px 6px; }
+.seg button.on { background: var(--chip-on); color: var(--chip-on-fg); }
+.seg button:disabled { color: var(--fg-3); cursor: not-allowed; }
+main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
+.card h3 { margin: 0 0 2px; font-size: 15px; font-weight: 650; }
+.card .cap { color: var(--fg-2); font-size: 12.5px; margin-bottom: 8px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; font-size: 13px; color: var(--fg-2); }
+.row select { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.legend .item { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 6px; border-radius: 999px; border: 1px solid var(--rule); background: var(--surface); cursor: pointer; font-size: 12.5px; user-select: none; }
+.legend .item.off { opacity: .4; }
+.legend .item svg { display: block; }
+.legend .fam { font-size: 11px; color: var(--fg-2); text-transform: uppercase; letter-spacing: .05em; margin: 0 2px 0 8px; align-self: center; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+.tile .k { color: var(--fg-2); font-size: 12px; }
+.tile .v { font-size: 20px; font-weight: 650; margin-top: 2px; }
+.tile .d { font-size: 12.5px; color: var(--fg-2); }
+.warns { display: flex; flex-direction: column; gap: 6px; }
+.warn { background: var(--warn-bg); color: var(--warn-fg); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+svg text { fill: var(--fg-2); font: 11.5px var(--sans); }
+svg .title { fill: var(--fg-2); font-size: 12px; }
+svg .lab { fill: var(--fg); font-size: 11.5px; }
+svg .grid line { stroke: var(--grid); }
+svg .axis { stroke: var(--axis); }
+.tip { position: fixed; pointer-events: none; background: var(--tip); border: 1px solid var(--rule); box-shadow: 0 4px 16px var(--shadow); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; max-width: 340px; z-index: 10; display: none; }
+.tip b { font-weight: 650; }
+.tip table { border-collapse: collapse; margin-top: 4px; }
+.tip td { padding: 1px 6px 1px 0; font-variant-numeric: tabular-nums; }
+.tip td:first-child { color: var(--fg-2); }
+table.data { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.data th, table.data td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.data th:first-child, table.data td:first-child { text-align: left; }
+table.data th { color: var(--fg-2); font-weight: 600; cursor: pointer; }
+table.data th.sorted::after { content: " ▾"; }
+.scroll { overflow-x: auto; }
+.notes { color: var(--fg-2); font-size: 12.5px; }
+.notes li { margin: 3px 0; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PISTIL design-space explorer</h1>
+  <span class="sub">Throughput, latency and energy per token of VMAC and systolic-array designs · TSMC N16 synthesis energy · analytical latency model</span>
+  <span class="right">
+    <a href="../" style="align-self:center;color:var(--fg-2);font-size:13px;margin-right:6px">Roofline viewer</a>
+    <button id="preset">PISTIL defaults</button>
+    <button id="copy">Copy link</button>
+    <button id="theme" aria-label="Toggle dark mode">Dark</button>
+  </span>
+</header>
+<div class="layout">
+  <aside id="controls"></aside>
+  <main>
+    <div class="card">
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="warns" id="warns"></div>
+    <div class="card">
+      <h3 id="sc-title">Energy per token vs throughput</h3>
+      <div class="cap">One point per design at the current settings. Ringed points are Pareto-optimal for the two axes.</div>
+      <div class="row">x <select id="sc-x"></select> y <select id="sc-y"></select></div>
+      <div id="scatter"></div>
+    </div>
+    <div class="card">
+      <h3 id="sw-title">Sweep</h3>
+      <div class="cap">Vary one setting, keep the others. The vertical line marks the current value.</div>
+      <div class="row">sweep <select id="sw-knob"></select> show <select id="sw-metric"></select></div>
+      <div id="sweep"></div>
+    </div>
+    <div class="card">
+      <h3>Where the energy goes</h3>
+      <div class="cap">Energy per generated token, prefill included, split by component.</div>
+      <div id="bars"></div>
+    </div>
+    <div class="card">
+      <h3>All numbers</h3>
+      <div class="cap">Click a column to sort.</div>
+      <div class="scroll" id="table"></div>
+    </div>
+    <div class="card notes" id="notes"></div>
+  </main>
+</div>
+<div class="tip" id="tip"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

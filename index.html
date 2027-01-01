@@ -90,6 +90,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 34px 0 4px; letter-spacing: -0.0
 
 <div class="wrap">
   <h1>Workload Roofline</h1>
+  <p class="sub"><a href="explorer/">Design-space explorer</a>: throughput, latency and energy per token of each design for your own bandwidth, chiplet count, batch and model.</p>
   <p class="sub">Arithmetic intensity of the 89 GEMM workloads (FLOPs per DRAM byte, each operand read once) against the machines in the grids, plus 72 whole-model passes: every GEMM of one decode step (batch 1, 2, 4 or 8 sequences at 4K or 32K context) or one prefill (512 or 2,048 tokens) for seven LLMs, and a full ResNet-50 forward pass (224×224, batch 1 and 8), summed, so intensity is total FLOPs over total bytes and modeled throughput is total FLOPs over the summed latency. Passes leave out non-GEMM work (norms, softmax, RoPE, activations, pooling). Use “Show workloads” to pick one model, one stage or a single kernel or pass. Hover a point for its shape and modeled throughput; hover a pass for where its time goes.</p>
 
   <div class="controls">

@@ -1,0 +1,337 @@
+// Design-space explorer engine (Jan 1, 2027).
+// Port of pe_configs/costmodel: latency_model.py (os_cycles with OS_OVERLAP_FOLDS, vmac_cycles with
+// VMAC_ACT_STRIPE = 64, vmac_wbuf_cycles, partitioned, evaluate), passes.pass_gemms and
+// n16.cell_energy. Cross-checked against the Python model by check_engine.mjs.
+// New here (not in the Python model): chiplets, tensor / pipeline parallelism, chiplet links,
+// request-level metrics (prompt + generated tokens).
+import { DATA } from './data.js';
+
+const ceil = (a, b) => Math.ceil(a / b);
+const FREQ = DATA.freq_ghz * 1e9;             // cycles per second
+const B = DATA.bytes;
+
+// ----------------------------------------------------------------- compute (latency_model.py)
+function Work(c, n, a, b, p) { return { c, n, a, b, p }; }
+
+function osCycles(M, N, K, R, C) {              // OS_OVERLAP_FOLDS = True
+  const folds = ceil(M, R) * ceil(N, C);
+  return Work(folds * K + R + C - 2, folds * K, M * K * ceil(N, C), K * N * ceil(M, R), 0);
+}
+
+function vmacCycles(M, N, K, R, C) {            // VMAC_ACT_STRIPE = 64
+  const tiles = ceil(N, R) * ceil(K, C);
+  const c = M * tiles + Math.ceil(Math.log2(Math.max(C, 2))) + 2;
+  const S = DATA.vmac_act_stripe;
+  return Work(c, tiles, M * K, M * K * N, M * N * (2 * ceil(K, S) - 2));
+}
+
+function vmacWbuf(T) {
+  return (M, N, K, R, C) => { const w = vmacCycles(M, N, K, R, C); w.b = ceil(M, T) * K * N; return w; };
+}
+
+function split(total, weights) {
+  const s = weights.reduce((x, y) => x + y, 0);
+  const parts = weights.map(w => Math.floor(total * w / s));
+  let i = 0;
+  while (parts.reduce((x, y) => x + y, 0) < total) { parts[i % parts.length] += 1; i++; }
+  return parts;
+}
+
+function combine(ws) {
+  return Work(Math.max(...ws.map(w => w.c)), Math.max(...ws.map(w => w.n)),
+    ws.reduce((s, w) => s + w.a, 0), ws.reduce((s, w) => s + w.b, 0), ws.reduce((s, w) => s + w.p, 0));
+}
+
+function partitioned(M, N, K, arrays, fn) {
+  let best = null;
+  const w = arrays.map(([R, C]) => R * C);
+  for (const dim of ['N', 'M']) {
+    const parts = split(dim === 'N' ? N : M, w);
+    const works = [];
+    arrays.forEach(([R, C], i) => {
+      const p = parts[i];
+      if (p) works.push(dim === 'N' ? fn(M, p, K, R, C) : fn(p, N, K, R, C));
+    });
+    const cand = combine(works);
+    if (best === null || cand.c < best.c) best = cand;
+  }
+  return best;
+}
+
+// A design instantiated on one chiplet with `macs` MACs. Returns null if the shape does not fit.
+export function instantiate(design, macs) {
+  if (design.kind === 'os') {
+    const R = design.rows;
+    if (macs < R) return null;
+    const C = Math.floor(macs / R);
+    return { macs: R * C, shape: `${R}x${C}`, fn: (M, N, K) => osCycles(M, N, K, R, C) };
+  }
+  const f = design.T ? vmacWbuf(design.T) : vmacCycles;
+  let arrays;
+  if (macs % 64 === 0) arrays = Array(macs / 64).fill([8, 8]);        // PISTIL: 8 units x 8 lanes per group
+  else if (macs % 8 === 0) arrays = [[macs / 8, 8]];
+  else return null;
+  const shape = arrays.length > 1 ? `${arrays.length} x (8 units x 8 lanes)` : `${arrays[0][0]} units x 8 lanes`;
+  return { macs, shape, fn: (M, N, K) => partitioned(M, N, K, arrays, f) };
+}
+
+function dramBytes(M, N, K, bA, bB, bO) { return bA * M * K + bB * K * N + bO * M * N; }  // PERFECT_TILING
+
+function pipeline(C, L, n) {
+  n = Math.max(1, n);
+  return L / n + (n - 1) * Math.max(C, L) / n + C / n;
+}
+
+// ----------------------------------------------------------------- passes.py
+function layerMix(a) {
+  const n = a.layers;
+  if (!a.window) return [[n, null]];
+  const g = Math.floor(n / a.global_every);
+  return [[n - g, a.window], [g, null]];
+}
+
+export function passGemms(m, stage, T, Bt = 1) {
+  const a = m.arch, H = m.hidden, hq = m.n_q_heads, hkv = m.n_kv_heads, hd = m.head_dim;
+  const ffn = m.ffn_intermediate, V = m.vocab, g = hq / hkv, n = a.layers;
+  const tok = stage === 'decode' ? Bt : T * Bt;
+  const out = [['QKV projection', tok, (hq + 2 * hkv) * hd, H, n, 'w'],
+               ['Attention output projection', tok, H, hq * hd, n, 'w']];
+  if (a.experts) {
+    const E = a.experts, k = a.topk;
+    out.push(['MoE router', tok, E, H, n, 'w']);
+    if (stage === 'decode') {
+      const ne = Math.min(E, Bt * k), te = ceil(Bt * k, ne);
+      out.push(['FFN gate/up (experts)', te, 2 * ffn, H, n * ne, 'w'], ['FFN down (experts)', te, H, ffn, n * ne, 'w']);
+    } else {
+      const te = ceil(tok * k, E);
+      out.push(['FFN gate/up (experts)', te, 2 * ffn, H, n * E, 'w'], ['FFN down (experts)', te, H, ffn, n * E, 'w']);
+    }
+  } else {
+    out.push(['FFN gate/up', tok, 2 * ffn, H, n, 'w'], ['FFN down', tok, H, ffn, n, 'w']);
+  }
+  for (const [nl, win] of layerMix(a)) {
+    if (stage === 'decode') {
+      const Lk = win ? Math.min(T, win) : T;
+      out.push(['Attention QK^T', g, Lk, hd, nl * hkv * Bt, 'kv'], ['Attention PV', g, hd, Lk, nl * hkv * Bt, 'kv']);
+    } else {
+      const ch = Math.min(DATA.chunk, T);
+      for (let i = 0; i < ceil(T, ch); i++) {
+        const rows = Math.min(ch, T - i * ch);
+        let keys = i * ch + rows;
+        if (win) keys = Math.min(keys, win + ch);
+        out.push(['Attention QK^T', rows * g, keys, hd, nl * hkv * Bt, 'act'],
+                 ['Attention PV', rows * g, hd, keys, nl * hkv * Bt, 'act']);
+      }
+    }
+  }
+  out.push(['LM head', Bt, V, H, 1, 'w']);
+  const merged = new Map();
+  for (const [grp, M, N, K, c, kind] of out) {
+    const key = [grp, M, N, K, kind].join('|');
+    merged.set(key, (merged.get(key) || 0) + c);
+  }
+  return [...merged].map(([key, c]) => { const [grp, M, N, K, kind] = key.split('|'); return [grp, +M, +N, +K, c, kind]; });
+}
+
+// ----------------------------------------------------------------- one chiplet, one GEMM list (n16.py)
+// ctx: { inst, e (per-MAC energy for the weight format), bw (GB/s per chiplet), wFmt, kvFmt,
+//        dramPJbit, sramMiB }
+function evalList(list, ctx) {
+  const t = { cycles: 0, useful: 0, Edp: 0, Eidle: 0, Esram: 0, Edram: 0, Estatic: 0, dramB: 0, sramB: 0 };
+  const bpc = ctx.bw / DATA.freq_ghz;
+  const S = DATA.sram;
+  const macs = ctx.inst.macs;
+  const leakMw = ctx.e.leak_mw_per_mac * macs + S.leak_mw_per_mib * ctx.sramMiB;
+  const cache = new Map();
+  for (const [, M, N, K, c, kind] of list) {
+    if (!c || M <= 0 || N <= 0 || K <= 0) continue;
+    const key = `${M},${N},${K}`;
+    let w = cache.get(key);
+    if (!w) { w = ctx.inst.fn(M, N, K); cache.set(key, w); }
+    const bA = B.BF16, bO = B.BF16;
+    const bB = kind === 'act' ? B.BF16 : B[(kind === 'kv' ? ctx.kvFmt : ctx.wFmt).toUpperCase()];
+    const dram = dramBytes(M, N, K, bA, bB, bO);
+    const lat = Math.round(DATA.dram_latency_cycles + pipeline(w.c, dram / bpc, w.n));
+    const useful = M * N * K;
+    const sa = w.a * bA, sb = w.b * bB, sp = w.p * 4, so = M * N * bO;
+    const reads = sa + sb + sp / 2, writes = sp / 2 + so + dram;
+    t.cycles += c * lat;
+    t.useful += c * useful;
+    t.Edp += c * useful * ctx.e.e_full;
+    t.Eidle += c * Math.max(0, lat * macs - useful) * ctx.e.e_idle;
+    t.Esram += c * (reads * S.read_pJ_B + writes * S.write_pJ_B + (reads + writes) * S.mux_pJ_B);
+    t.Edram += c * dram * 8 * ctx.dramPJbit;
+    t.Estatic += c * leakMw * 1e-3 * lat / FREQ * 1e12;
+    t.dramB += c * dram;
+    t.sramB += c * (sa + sb + sp + so);
+  }
+  return t;
+}
+
+const sumE = t => t.Edp + t.Eidle + t.Esram + t.Edram + t.Estatic;
+
+// ----------------------------------------------------------------- chiplets
+const COL = new Set(['QKV projection', 'FFN gate/up', 'FFN gate/up (experts)', 'LM head']);   // split N
+const ROW = new Set(['Attention output projection', 'FFN down', 'FFN down (experts)']);        // split K, all-reduce
+
+// Tensor parallel: every chiplet runs 1/Nc of each layer. Returns the per-chiplet GEMM list and the
+// link traffic: a list of collectives { kind, bytes, count } (bytes = full tensor).
+function tensorParallel(m, gemms, stage, T, Bt, Nc) {
+  if (Nc === 1) return { list: gemms, comm: [], idleFrac: 0 };
+  const hkv = m.n_kv_heads, g = m.n_q_heads / hkv, hd = m.head_dim, H = m.hidden;
+  const tok = stage === 'decode' ? Bt : T * Bt;
+  const list = [], comm = [];
+  let attnUsed = 1;
+  for (const [grp, M, N, K, c, kind] of gemms) {
+    if (COL.has(grp)) list.push([grp, M, ceil(N, Nc), K, c, kind]);
+    else if (ROW.has(grp)) list.push([grp, M, N, ceil(K, Nc), c, kind]);
+    else if (grp === 'MoE router') list.push([grp, M, N, K, c, kind]);        // replicated (small)
+    else {                                                                    // attention instances
+      const layers = c / (hkv * Bt), perLayer = hkv * Bt;
+      if (perLayer >= Nc) {                                                   // heads / sequences across chiplets
+        list.push([grp, M, N, K, layers * ceil(perLayer, Nc), kind]);
+        attnUsed = Math.min(attnUsed, perLayer / (Nc * ceil(perLayer, Nc)));
+      } else {                                                                // too few: split one instance s ways
+        const s = Math.floor(Nc / perLayer);
+        attnUsed = Math.min(attnUsed, perLayer * s / Nc);
+        if (kind === 'kv') {                                                  // decode: split the context
+          list.push(grp === 'Attention QK^T' ? [grp, M, ceil(N, s), K, layers, kind] : [grp, M, N, ceil(K, s), layers, kind]);
+          if (grp === 'Attention PV')                                         // softmax combine of partial outputs
+            comm.push({ kind: 'gather', bytes: s * g * (hd + 2) * 4, count: layers * perLayer, ways: s });
+        } else {                                                              // prefill: split query rows
+          list.push([grp, ceil(M, s), N, K, layers, kind]);
+          if (grp === 'Attention QK^T')                                       // every chiplet needs the chunk's K and V
+            comm.push({ kind: 'allgather', bytes: (M / g) * hkv * hd * 2 * 2 * Bt, count: layers, ways: s });
+        }
+      }
+    }
+  }
+  const nLayers = m.arch.layers;
+  comm.push({ kind: 'allreduce', bytes: tok * H * 2, count: 2 * nLayers, ways: Nc });   // after attn-out and FFN down
+  return { list, comm, idleFrac: 1 - attnUsed };
+}
+
+function collective(cm, linkGBps, hopNs) {
+  // ring collectives over the chiplet links; returns { seconds, bytesMoved } for all `count` instances
+  const p = cm.ways;
+  if (p <= 1) return { seconds: 0, bytesMoved: 0 };
+  let steps, frac;
+  if (cm.kind === 'allreduce') { steps = 2 * (p - 1); frac = 2 * (p - 1) / p; }
+  else { steps = p - 1; frac = (p - 1) / p; }                                  // all-gather / gather
+  const per = frac * cm.bytes / (linkGBps * 1e9) + steps * hopNs * 1e-9;
+  return { seconds: cm.count * per, bytesMoved: cm.count * frac * cm.bytes * p };
+}
+
+function scaleList(list, f) { return list.map(([g, M, N, K, c, k]) => [g, M, N, K, c * f, k]); }
+
+// Evaluate one pass (prefill or one decode step) of the whole system.
+// Returns { latency (s), period (s, time between successive passes in steady state), energy (pJ) by part,
+//           tokens per pass, seqsInFlight, chiplet traffic }
+function systemPass(p, design, inst, stage, T) {
+  const m = p.modelObj, Nc = p.chiplets, Bt = p.batch;
+  const e = design.energy[p.wFmt];
+  const ctx = { inst, e, bw: p.memBW / Nc, wFmt: p.wFmt, kvFmt: p.kvFmt, dramPJbit: p.dramPJbit, sramMiB: p.sramKiB / 1024 };
+  const idleW = (e.e_idle * inst.macs * FREQ + (e.leak_mw_per_mac * inst.macs + DATA.sram.leak_mw_per_mib * ctx.sramMiB) * 1e9) ; // pJ/s
+  const gemms = passGemms(m, stage, T, Bt);
+  if (p.parallel === 'tp' || Nc === 1) {
+    const { list, comm, idleFrac } = tensorParallel(m, gemms, stage, T, Bt, Nc);
+    const t = evalList(list, ctx);
+    let commS = 0, linkB = 0;
+    for (const cm of comm) { const r = collective(cm, p.linkBW, p.linkLatNs); commS += r.seconds; linkB += r.bytesMoved; }
+    const busy = t.cycles / FREQ;
+    const lat = busy + commS;
+    const E = { datapath: Nc * (t.Edp + t.Eidle), sram: Nc * t.Esram, dram: Nc * t.Edram,
+                static: Nc * (t.Estatic + commS * idleW), link: linkB * 8 * p.linkPJbit };
+    return { latency: lat, period: lat, busy, comm: commS, E, seqs: Bt, useful: Nc * t.useful,
+             dramB: Nc * t.dramB, linkB, idleFrac, stageTimes: [lat] };
+  }
+  // pipeline parallel: stage i holds a contiguous block of layers; LM head on the last stage.
+  const n = m.arch.layers;
+  const body = gemms.filter(x => x[0] !== 'LM head'), head = gemms.filter(x => x[0] === 'LM head');
+  const tok = stage === 'decode' ? Bt : T * Bt;
+  const xferBytes = tok * m.hidden * 2;
+  const xferS = xferBytes / (p.linkBW * 1e9) + p.linkLatNs * 1e-9;
+  const stages = [];
+  let sum = 0, Etot = { datapath: 0, sram: 0, dram: 0, static: 0, link: 0 }, useful = 0, dramB = 0;
+  for (let i = 0; i < Nc; i++) {
+    const Ls = Math.floor(n / Nc) + (i < n % Nc ? 1 : 0);
+    let list = scaleList(body, Ls / n);
+    if (i === Nc - 1) list = list.concat(head);
+    const t = Ls || i === Nc - 1 ? evalList(list, ctx) : { cycles: 0, useful: 0, Edp: 0, Eidle: 0, Esram: 0, Edram: 0, Estatic: 0, dramB: 0 };
+    const ts = t.cycles / FREQ + (i < Nc - 1 ? xferS : 0);
+    stages.push({ t, ts });
+    sum += ts; useful += t.useful; dramB += t.dramB;
+  }
+  const period = Math.max(...stages.map(s => s.ts));
+  for (const { t, ts } of stages) {                       // energy per period: each chiplet does one stage for one micro-batch
+    Etot.datapath += t.Edp + t.Eidle; Etot.sram += t.Esram; Etot.dram += t.Edram;
+    Etot.static += t.Estatic + (period - t.cycles / FREQ) * idleW;
+  }
+  Etot.link = (Nc - 1) * xferBytes * 8 * p.linkPJbit;
+  return { latency: Nc * period, period, busy: sum, comm: (Nc - 1) * xferS, E: Etot, seqs: Bt, useful, dramB,
+           linkB: (Nc - 1) * xferBytes, idleFrac: 1 - stages.reduce((s, x) => s + x.ts, 0) / (Nc * period),
+           stageTimes: stages.map(s => s.ts), traversal: sum };
+}
+
+const totE = E => E.datapath + E.sram + E.dram + E.static + E.link;
+
+// ----------------------------------------------------------------- top level
+// p: { model, wFmt, kvFmt ('same' or fmt), memBW (GB/s total), chiplets, macsPerChiplet, linkBW (GB/s per
+//      link), linkLatNs, linkPJbit, dramPJbit, batch, prompt, output, parallel ('tp'|'pp'), sramKiB (per chiplet),
+//      designs (ids to evaluate, default all) }
+export function simulate(p0) {
+  const p = { ...p0 };
+  p.modelObj = DATA.models.find(m => m.name === p.model);
+  p.kvFmt = p.kvFmt === 'same' || !p.kvFmt ? p.wFmt : p.kvFmt;
+  const ctxLen = p.prompt + Math.floor(p.output / 2);          // decode evaluated at the mean context
+  const out = [];
+  for (const d of DATA.designs) {
+    if (p.designs && !p.designs.includes(d.id)) continue;
+    const inst = instantiate(d, p.macsPerChiplet);
+    if (!inst) { out.push({ id: d.id, design: d, invalid: `does not fit in ${p.macsPerChiplet} MACs` }); continue; }
+    const pre = systemPass(p, d, inst, 'prefill', p.prompt);
+    const dec = systemPass(p, d, inst, 'decode', ctxLen);
+    const pp = p.parallel === 'pp' && p.chiplets > 1;
+    const inFlight = pp ? p.chiplets * p.batch : p.batch;      // PP keeps one micro-batch per stage in flight
+    const ttft = pre.latency, tpot = dec.latency;
+    // one round = prefill then `output` decode steps, for the sequences one pass carries (B);
+    // steady-state period per round uses the pass periods (PP overlaps micro-batches).
+    const roundPeriod = pre.period + p.output * dec.period;
+    const genTok = p.batch * p.output;
+    const Eround = {};
+    for (const k of Object.keys(dec.E)) Eround[k] = pre.E[k] + p.output * dec.E[k];
+    const Etok = totE(Eround) / genTok;                         // pJ per generated token
+    const macs = p.chiplets * inst.macs;
+    const area = p.chiplets * (inst.macs * d.energy[p.wFmt].um2_per_mac / DATA.utilization * 1e-6
+                               + p.sramKiB / 1024 * DATA.sram.mm2_per_mib);
+    out.push({
+      id: d.id, design: d, shape: inst.shape, macsPerChiplet: inst.macs, totalMacs: macs,
+      extrapolated: inst.macs !== 256,
+      ttft_s: ttft, tpot_s: tpot, request_s: ttft + p.output * tpot,
+      throughput: genTok / roundPeriod,                         // generated tokens / s, prefill included
+      decodeThroughput: p.batch / dec.period,
+      inFlight,
+      prefillShare: pre.period / roundPeriod,
+      energyPerToken_J: Etok * 1e-12,
+      onchipPerToken_J: (totE(Eround) - Eround.dram) / genTok * 1e-12,
+      breakdown_J: Object.fromEntries(Object.entries(Eround).map(([k, v]) => [k, v / genTok * 1e-12])),
+      power_W: totE(Eround) * 1e-12 / roundPeriod,
+      area_mm2: area,
+      utilization: (pre.useful + p.output * dec.useful) / ((pre.period + p.output * dec.period) * FREQ * macs),
+      commShare: (pre.comm + p.output * dec.comm) / (pre.latency + p.output * dec.latency),
+      idleChiplets: Math.max(pre.idleFrac, dec.idleFrac),
+      prefill: pre, decode: dec,
+    });
+  }
+  return out;
+}
+
+// Single-device evaluation of one GEMM list, used by check_engine.mjs against vmac_vs_sa.py.
+export function evalSingle({ designId, macs, bw, wFmt, gemms, sramMiB, dramPJbit }) {
+  const d = DATA.designs.find(x => x.id === designId);
+  const inst = instantiate(d, macs);
+  const t = evalList(gemms, { inst, e: d.energy[wFmt], bw, wFmt, kvFmt: wFmt, dramPJbit, sramMiB });
+  return { latency_cycles: t.cycles, onchip_pJ: sumE(t) - t.Edram, dram_pJ: t.Edram, useful: t.useful };
+}
+
+export { DATA };
