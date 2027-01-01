@@ -1,5 +1,5 @@
 // UI for the design-space explorer. All numbers come from engine.js (a checked port of the Python model).
-import { simulate, designsFor, DATA } from './engine.js?v=20270101141302';
+import { simulate, designsFor, DATA } from './engine.js?v=20270101151233';
 
 // ------------------------------------------------------------------ settings
 const geo = (a, b, n) => Array.from({ length: n }, (_, i) => +(a * Math.pow(b / a, i / (n - 1))).toPrecision(3));
@@ -308,10 +308,30 @@ function logScale(vals, a, b) {
   return { ticks: vals, map: v => a + (Math.log(v) - lo) / ((hi - lo) || 1) * (b - a) };
 }
 
+// Exact-tie grouping (Jan 1, 2027): designs within TIE (relative) of each other on every plotted value share one
+// marker / line with a "+N" badge; hovering lists all of them. OS arrays first, so the representative is stable.
+const TIE = 0.005;
+const near = (a, b) => Math.abs(a - b) <= TIE * Math.max(Math.abs(a), Math.abs(b), 1e-12);
+const PRIO = { os: 0, vmac: 1, reconfig: 2 };
+function badge(parent, x, y, n) {
+  const g = el('g', {}, parent);
+  const t = el('text', { x, y: y + 3.5, 'text-anchor': 'middle', style: 'font-size:10px;font-weight:600;fill:var(--fg)' }, g);
+  t.textContent = `+${n}`;
+  const w = t.getComputedTextLength() + 8;
+  g.insertBefore(el('rect', { x: x - w / 2, y: y - 7, width: w, height: 14, rx: 7, fill: 'var(--surface)', stroke: 'var(--fg-3)', 'stroke-width': 1 }), t);
+  return g;
+}
+
 function drawScatter(res, box = 'scatter', title = 'sc-title', kx = 'scX', ky = 'scY') {
   const f = frame($(box), 380, { l: 70, r: 24, t: 14, b: 46 });
   const mx = METRICS[S[kx]], my = METRICS[S[ky]];
-  const pts = res.filter(visible).map(r => ({ r, x: mx.get(r), y: my.get(r) }));
+  const raw = res.filter(visible).map(r => ({ r, x: mx.get(r), y: my.get(r) }))
+    .sort((a, b) => PRIO[groupOf(a.r.design)] - PRIO[groupOf(b.r.design)]);
+  const pts = [];                                  // tie groups; each keeps its members
+  for (const p of raw) {
+    const g = pts.find(q => near(q.x, p.x) && near(q.y, p.y));
+    if (g) g.members.push(p); else pts.push({ ...p, members: [p] });
+  }
   $(title).textContent = `${lab(my).replace(/ \(.*/, '')} vs ${lab(mx).replace(/ \(.*/, '')}`;
   if (!pts.length) { el('text', { x: f.W / 2, y: 180, 'text-anchor': 'middle' }, f.svg).textContent = 'No designs shown: turn some on in the legend.'; return; }
   const xs = linScale(pts.map(p => p.x), f.m.l, f.m.l + f.iw), ys = linScale(pts.map(p => p.y), f.m.t + f.ih, f.m.t);
@@ -327,17 +347,22 @@ function drawScatter(res, box = 'scatter', title = 'sc-title', kx = 'scX', ky = 
     const on = front.includes(p);
     const g = el('g', { style: 'cursor:default' }, f.svg);
     symbol(shapeOf(p.r.design), xs.map(p.x), ys.map(p.y), on ? 7 : 6, { fill: colorOf(p.r.design), stroke: on ? 'var(--fg)' : 'var(--surface)', 'stroke-width': 2 }, g);
+    if (p.members.length > 1) badge(g, xs.map(p.x) + 14, ys.map(p.y) - 11, p.members.length - 1);
     el('circle', { cx: xs.map(p.x), cy: ys.map(p.y), r: 14, fill: 'transparent' }, g);
-    g.addEventListener('mousemove', ev => showTip(tipFor(p.r), ev)); g.addEventListener('mouseleave', hideTip);
+    const html = p.members.length === 1 ? tipFor(p.r)
+      : `<b>${p.members.length} designs tied (within ${TIE * 100}%)</b><table><tr><td></td><td>${lab(mx).replace(/ \(.*/, '')}</td><td>${lab(my).replace(/ \(.*/, '')}</td></tr>`
+        + p.members.map(m => `<tr><td><span class="sw" style="background:${colorOf(m.r.design)}"></span>${m.r.design.label}</td><td>${fmt(m.x)}</td><td>${fmt(m.y)}</td></tr>`).join('') + '</table>';
+    g.addEventListener('mousemove', ev => showTip(html, ev)); g.addEventListener('mouseleave', hideTip);
   }
   // direct labels: up to 3 Pareto points (the two ends first); each tries four positions and is skipped
   // if every position overlaps another label, a point, or leaves the plot area
   const pick = front.length <= 3 ? front : [front[0], front[front.length - 1], front[Math.floor(front.length / 2)]];
-  const boxes = pts.map(p => ({ x0: xs.map(p.x) - 7, x1: xs.map(p.x) + 7, y0: ys.map(p.y) - 7, y1: ys.map(p.y) + 7 }));
+  const boxes = pts.flatMap(p => [{ x0: xs.map(p.x) - 7, x1: xs.map(p.x) + 7, y0: ys.map(p.y) - 7, y1: ys.map(p.y) + 7 }]
+    .concat(p.members.length > 1 ? [{ x0: xs.map(p.x) + 4, x1: xs.map(p.x) + 26, y0: ys.map(p.y) - 18, y1: ys.map(p.y) - 4 }] : []));
   const hit = b => boxes.some(q => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
   for (const p of pick) {
     const x = xs.map(p.x), y = ys.map(p.y);
-    const t = el('text', { class: 'lab' }, f.svg); t.textContent = p.r.design.label;
+    const t = el('text', { class: 'lab' }, f.svg); t.textContent = p.r.design.label + (p.members.length > 1 ? ` +${p.members.length - 1} tied` : '');
     const w = t.getComputedTextLength(), h = 13;
     const cand = [[x + 10, y - 10, 'start'], [x - 10, y - 10, 'end'], [x + 10, y + 16, 'start'], [x - 10, y + 16, 'end']];
     let ok = null;
@@ -370,11 +395,28 @@ function drawSweep() {
   const cur = +S[S.swKnob];
   if (cur >= vals[0] && cur <= vals[vals.length - 1]) el('line', { x1: xs.map(cur), x2: xs.map(cur), y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--fg-3)', 'stroke-width': 1, 'stroke-dasharray': '2 3' }, f.svg);
   const layer = el('g', {}, f.svg);
-  const order = { reconfig: 0, vmac: 1, os: 2 };
-  for (const [id, s] of Object.entries(series).sort((a, b) => order[groupOf(b[1].d)] - order[groupOf(a[1].d)]).reverse()) {
-    const g = el('g', { 'data-id': id }, layer);
+  const same = (a, b) => a.pts.length === b.pts.length && a.pts.every((p, i) => p.v === b.pts[i].v && near(p.y, b.pts[i].y));
+  const lines = [];                                 // series that coincide at every x share one line
+  for (const s of Object.values(series).sort((a, b) => PRIO[groupOf(a.d)] - PRIO[groupOf(b.d)])) {
+    const g = lines.find(l => same(l, s));
+    if (g) g.members.push(s); else lines.push({ ...s, members: [s] });
+  }
+  const placedBadges = [];
+  for (const s of lines.slice().reverse()) {        // OS drawn last = on top
+    const g = el('g', {}, layer);
     el('polyline', { points: s.pts.map(p => `${xs.map(p.v)},${ys.map(p.y)}`).join(' '), fill: 'none', stroke: colorOf(s.d), 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
     for (const p of s.pts) symbol(shapeOf(s.d), xs.map(p.v), ys.map(p.y), 4.2, { fill: colorOf(s.d), stroke: 'var(--surface)', 'stroke-width': 1.5 }, g);
+    if (s.members.length > 1) {                     // badge near the line end; steps left until it doesn't overlap another
+      const last = s.pts[s.pts.length - 1];
+      let bx = xs.map(last.v) - 14; const by = ys.map(last.y) - 12;
+      while (placedBadges.some(q => Math.abs(q.x - bx) < 26 && Math.abs(q.y - by) < 15)) bx -= 28;
+      const bg = badge(g, bx, by, s.members.length - 1);
+      placedBadges.push({ x: bx, y: by, el: bg });
+      const names = s.members.map(m => `<tr><td><span class="sw" style="background:${colorOf(m.d)}"></span>${m.d.label}</td></tr>`).join('');
+      bg.style.cursor = 'default';
+      bg.addEventListener('mousemove', ev => showTip(`<b>${s.members.length} designs share this line (within ${TIE * 100}% at every point)</b><table>${names}</table>`, ev));
+      bg.addEventListener('mouseleave', hideTip);
+    }
   }
   // crosshair
   const hair = el('line', { y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--fg-2)', 'stroke-width': 1, visibility: 'hidden' }, f.svg);
@@ -389,6 +431,7 @@ function drawSweep() {
     showTip(`<b>${kn.label}: ${vals[i].toLocaleString()}</b><table>${rows}</table>`, ev);
   });
   hit.addEventListener('mouseleave', () => { hair.setAttribute('visibility', 'hidden'); hideTip(); });
+  for (const b of placedBadges) f.svg.appendChild(b.el);   // badges above the crosshair hit area so they can be hovered
 }
 
 function drawBars(res) {

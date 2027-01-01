@@ -6,8 +6,8 @@
 // Cross-checked against the Python model by check_engine.mjs.
 // New here (not in the Python model): chiplets, tensor / pipeline parallelism, chiplet links,
 // request-level metrics (prompt + generated tokens).
-import { DATA } from './data.js?v=20270101141302';
-import { RECONFIG } from './reconfig_configs.js?v=20270101141302';
+import { DATA } from './data.js?v=20270101151233';
+import { RECONFIG } from './reconfig_configs.js?v=20270101151233';
 
 const ceil = (a, b) => Math.ceil(a / b);
 const FREQ = DATA.freq_ghz * 1e9;             // cycles per second
