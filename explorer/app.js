@@ -120,7 +120,7 @@ const visible = r => !r.invalid && !S.hidden.includes(r.id);
 function buildControls() {
   const box = $('controls'); box.innerHTML = '';
   const rb = document.createElement('button'); rb.id = 'reset'; rb.textContent = 'Reset to PISTIL';
-  rb.title = '4 chiplets × 64 MACs, 51.2 GB/s, MXFP4, Llama-3.2-1B, batch 1; all designs shown';
+  rb.title = 'PISTIL hardware: 4 chiplets × 64 MACs, 51.2 GB/s, measured link and DRAM constants';
   rb.onclick = reset; box.appendChild(rb);
   let group = null;
   for (const k of KNOBS) {
@@ -431,9 +431,9 @@ function syncViewForKind() {
 }
 syncViewForKind();
 function reset() {
-  S = { ...S, ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
-  syncViewForKind();
-  buildControls(); buildLegend(); render();
+  // PISTIL's hardware only (System and Constants groups); workload, chart options and hidden designs stay.
+  for (const k of KNOBS) if (k.group === 'System' || k.group === 'Constants') S[k.id] = DEFAULTS[k.id];
+  buildControls(); render();
 }
 $('copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(location.href).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1200); });
 const root = document.documentElement;
