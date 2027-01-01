@@ -6,8 +6,8 @@
 // Cross-checked against the Python model by check_engine.mjs.
 // New here (not in the Python model): chiplets, tensor / pipeline parallelism, chiplet links,
 // request-level metrics (prompt + generated tokens).
-import { DATA } from './data.js?v=20270101135424';
-import { RECONFIG } from './reconfig_configs.js?v=20270101135424';
+import { DATA } from './data.js?v=20270101141302';
+import { RECONFIG } from './reconfig_configs.js?v=20270101141302';
 
 const ceil = (a, b) => Math.ceil(a / b);
 const FREQ = DATA.freq_ghz * 1e9;             // cycles per second
@@ -228,7 +228,11 @@ export function designsFor(macs) {
     out.push({ id: `OS${R}`, label: `OS ${R}×${macs / R}`, family: 'os', kind: 'os', rows: R,
                energy: meas || DATA.os_rows[16], energyFrom: meas ? null : 'OS 16-row array' });
   }
-  if (macs % 8 === 0) for (const d of DATA.designs) out.push(d);
+  if (macs % 8 === 0) {             // PISTIL family, labelled with its shape (units x lanes, groups of 8x8)
+    const shape = macs % 64 === 0 ? (macs === 64 ? '8×8' : `${macs / 64} × (8×8)`) : `${macs / 8}×8`;
+    for (const d of DATA.designs)
+      out.push({ ...d, label: d.T ? `PISTIL VMAC ${shape} + ${d.T}-token weight buffer` : `PISTIL VMAC ${shape}` });
+  }
   for (const L of [16, 32, 64, 128]) if (L <= macs && macs % L === 0)
     out.push({ id: `V${L}`, label: `VMAC ${macs / L}×${L}`, family: 'vmac', kind: 'vmac', lanes: L, energy: DATA.vmac_lanes[L] });
   for (const d of DATA.reconfig || []) {          // reconfigurable designs (kind 'reconfig')
