@@ -7,7 +7,7 @@ const KNOBS = [
   { id: 'model', group: 'Workload', label: 'Model', type: 'select', options: DATA.models.map(m => m.name) },
   { id: 'batch', group: 'Workload', label: 'Batch size (sequences per pass)', type: 'range', values: [1, 2, 4, 8, 16, 32, 64] },
   { id: 'prompt', group: 'Workload', label: 'Prompt tokens (prefill)', type: 'range', values: [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768] },
-  { id: 'output', group: 'Workload', label: 'Generated tokens (decode)', type: 'range', values: [1, 16, 64, 128, 256, 512, 1024, 2048, 4096] },
+  { id: 'output', group: 'Workload', label: 'Generated tokens (decode)', type: 'range', values: [1, 16, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072] },
   { id: 'wFmt', group: 'Workload', label: 'Weight format', type: 'seg', options: ['bf16', 'int8', 'mxfp4'], names: ['BF16', 'INT8', 'MXFP4'] },
   { id: 'kvFmt', group: 'Workload', label: 'KV-cache format', type: 'seg', options: ['same', 'bf16', 'int8', 'mxfp4'], names: ['Same', 'BF16', 'INT8', 'MXFP4'] },
   { id: 'memBW', group: 'System', label: 'Memory bandwidth, total (GB/s)', type: 'range', values: [6.4, 12.8, 25.6, 51.2, 102.4, 204.8, 409.6, 819.2, 1638.4, 4096] },
