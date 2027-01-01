@@ -152,6 +152,23 @@ function buildControls() {
   const rb = document.createElement('button'); rb.id = 'reset'; rb.textContent = 'Reset to PISTIL';
   rb.title = 'PISTIL hardware: 4 chiplets × 64 MACs, 51.2 GB/s, measured link and DRAM constants';
   rb.onclick = reset; box.appendChild(rb);
+  // Reconfigurable designs on/off (same state as clicking the legend group; not touched by Reset)
+  { const w = document.createElement('div'); w.className = 'knob';
+    w.innerHTML = '<label><span>Reconfigurable designs</span></label>';
+    const g = document.createElement('div'); g.className = 'seg';
+    const off = (S.hiddenGroups || []).includes('reconfig');
+    for (const [name, hide] of [['Shown', false], ['Hidden', true]]) {
+      const b = document.createElement('button'); b.textContent = name;
+      if (off === hide) b.classList.add('on');
+      b.onclick = () => {
+        const hg = (S.hiddenGroups || []).filter(x => x !== 'reconfig');
+        S.hiddenGroups = hide ? [...hg, 'reconfig'] : hg;
+        if (!hide) S.hidden = S.hidden.filter(id => !designs().some(d => d.id === id && groupOf(d) === 'reconfig'));
+        buildControls(); buildLegend(); render();
+      };
+      g.appendChild(b);
+    }
+    w.appendChild(g); box.appendChild(w); }
   let group = null;
   for (const k of KNOBS) {
     if (!isLLM() && LLM_ONLY.has(k.id)) continue;
@@ -230,7 +247,7 @@ function buildLegend() {
       const hg = S.hiddenGroups || [], ids = members.map(d => d.id), off = hg.includes(g) || ids.every(id => S.hidden.includes(id));
       S.hiddenGroups = off ? hg.filter(x => x !== g) : [...hg, g];
       if (off) S.hidden = S.hidden.filter(id => !ids.includes(id));
-      buildLegend(); render();
+      buildControls(); buildLegend(); render();
     };
     box.appendChild(f);
     for (const d of members) {
