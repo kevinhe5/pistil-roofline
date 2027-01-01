@@ -90,7 +90,40 @@ function layerMix(a) {
   return [[n - g, a.window], [g, null]];
 }
 
+// Vision encoder (ViT) for Bt images: patch embedding, `layers` transformer blocks with full attention over
+// the patches, then the patch merger (Qwen) or pooling + linear projector (Gemma 3 SigLIP). Shapes match
+// kernels W63-W75.
+function visionGemms(m, Bt) {
+  const P = m.patches * Bt, h = m.hidden, hd = m.head_dim, H = m.n_q_heads, n = m.arch.layers;
+  const out = [['Patch embedding', P, h, m.patch_k, 1, 'w'],
+               ['QKV projection', P, 3 * h, h, n, 'w'],
+               ['Attention QK^T', m.patches, m.patches, hd, n * H * Bt, 'act'],
+               ['Attention PV', m.patches, hd, m.patches, n * H * Bt, 'act'],
+               ['Attention output projection', P, h, H * hd, n, 'w'],
+               ['MLP up', P, m.mlp, h, n, 'w'],
+               ['MLP down', P, h, m.mlp, n, 'w']];
+  const Tm = m.merged_tokens * Bt;
+  if (m.merger === 'mlp') {
+    const w = h * m.spatial_merge ** 2;
+    out.push(['Patch merger MLP 1', Tm, w, w, 1, 'w'], ['Patch merger MLP 2', Tm, m.llm_hidden, w, 1, 'w']);
+  } else out.push(['Projector', Tm, m.llm_hidden, h, 1, 'w']);
+  return out;
+}
+
+// CNN (ResNet-50, passes.resnet50): convolutions as im2col GEMMs. The explorer runs them with BF16
+// activations like every other model (the Python roofline used INT8 activations for ResNet-50).
+function cnnGemms(m, Bt) {
+  const merged = new Map();
+  for (const g of m.gemms) {
+    const key = [g.group, g.per_image ? g.M * Bt : Bt, g.N, g.K].join('|');
+    merged.set(key, (merged.get(key) || 0) + g.count);
+  }
+  return [...merged].map(([key, c]) => { const [grp, M, N, K] = key.split('|'); return [grp, +M, +N, +K, c, 'w']; });
+}
+
 export function passGemms(m, stage, T, Bt = 1) {
+  if (m.kind === 'vision') return visionGemms(m, Bt);
+  if (m.kind === 'cnn') return cnnGemms(m, Bt);
   const a = m.arch, H = m.hidden, hq = m.n_q_heads, hkv = m.n_kv_heads, hd = m.head_dim;
   const ffn = m.ffn_intermediate, V = m.vocab, g = hq / hkv, n = a.layers;
   const tok = stage === 'decode' ? Bt : T * Bt;
@@ -171,15 +204,36 @@ function evalList(list, ctx) {
 const sumE = t => t.Edp + t.Eidle + t.Esram + t.Edram + t.Estatic;
 
 // ----------------------------------------------------------------- chiplets
-const COL = new Set(['QKV projection', 'FFN gate/up', 'FFN gate/up (experts)', 'LM head']);   // split N
-const ROW = new Set(['Attention output projection', 'FFN down', 'FFN down (experts)']);        // split K, all-reduce
+const COL = new Set(['QKV projection', 'FFN gate/up', 'FFN gate/up (experts)', 'LM head',
+                     'Patch embedding', 'MLP up', 'Patch merger MLP 1', 'Projector']);       // split N
+const ROW = new Set(['Attention output projection', 'FFN down', 'FFN down (experts)', 'MLP down',
+                     'Patch merger MLP 2']);                                               // split K, all-reduce
+const FIRST = new Set(['Patch embedding']);                                                // pipeline: first stage
+const LAST = new Set(['LM head', 'Patch merger MLP 1', 'Patch merger MLP 2', 'Projector', 'FC']);  // last stage
+
+// Rows of activations that cross a layer boundary (all-reduce and pipeline transfers).
+function actRows(m, stage, T, Bt) {
+  if (m.kind === 'vision') return m.patches * Bt;
+  return stage === 'decode' ? Bt : T * Bt;
+}
+// Bytes handed between pipeline stages.
+function stageXferBytes(m, gemms, stage, T, Bt) {
+  if (m.kind !== 'cnn') return actRows(m, stage, T, Bt) * m.hidden * 2;
+  let b = 0, c = 0;                                   // CNN: mean conv output size
+  for (const [, M, N, , n] of gemms) { b += n * M * N * 2; c += n; }
+  return b / c;
+}
 
 // Tensor parallel: every chiplet runs 1/Nc of each layer. Returns the per-chiplet GEMM list and the
 // link traffic: a list of collectives { kind, bytes, count } (bytes = full tensor).
 function tensorParallel(m, gemms, stage, T, Bt, Nc) {
   if (Nc === 1) return { list: gemms, comm: [], idleFrac: 0 };
+  if (m.kind === 'cnn') {   // split every conv by output channels; all-gather the outputs for the next layer
+    return { list: gemms.map(([g, M, N, K, c, k]) => [g, M, ceil(N, Nc), K, c, k]),
+             comm: gemms.map(([, M, N, , c]) => ({ kind: 'allgather', bytes: M * N * 2, count: c, ways: Nc })), idleFrac: 0 };
+  }
   const hkv = m.n_kv_heads, g = m.n_q_heads / hkv, hd = m.head_dim, H = m.hidden;
-  const tok = stage === 'decode' ? Bt : T * Bt;
+  const tok = actRows(m, stage, T, Bt);
   const list = [], comm = [];
   let attnUsed = 1;
   for (const [grp, M, N, K, c, kind] of gemms) {
@@ -208,6 +262,7 @@ function tensorParallel(m, gemms, stage, T, Bt, Nc) {
   }
   const nLayers = m.arch.layers;
   comm.push({ kind: 'allreduce', bytes: tok * H * 2, count: 2 * nLayers, ways: Nc });   // after attn-out and FFN down
+  if (m.merger === 'mlp') comm.push({ kind: 'allreduce', bytes: m.merged_tokens * Bt * m.llm_hidden * 2, count: 1, ways: Nc });
   return { list, comm, idleFrac: 1 - attnUsed };
 }
 
@@ -247,17 +302,18 @@ function systemPass(p, design, inst, stage, T) {
   }
   // pipeline parallel: stage i holds a contiguous block of layers; LM head on the last stage.
   const n = m.arch.layers;
-  const body = gemms.filter(x => x[0] !== 'LM head'), head = gemms.filter(x => x[0] === 'LM head');
-  const tok = stage === 'decode' ? Bt : T * Bt;
-  const xferBytes = tok * m.hidden * 2;
+  const body = gemms.filter(x => !FIRST.has(x[0]) && !LAST.has(x[0]));
+  const head = gemms.filter(x => LAST.has(x[0])), first = gemms.filter(x => FIRST.has(x[0]));
+  const xferBytes = stageXferBytes(m, body, stage, T, Bt);
   const xferS = xferBytes / (p.linkBW * 1e9) + p.linkLatNs * 1e-9;
   const stages = [];
   let sum = 0, Etot = { datapath: 0, sram: 0, dram: 0, static: 0, link: 0 }, useful = 0, dramB = 0;
   for (let i = 0; i < Nc; i++) {
     const Ls = Math.floor(n / Nc) + (i < n % Nc ? 1 : 0);
     let list = scaleList(body, Ls / n);
+    if (i === 0) list = first.concat(list);
     if (i === Nc - 1) list = list.concat(head);
-    const t = Ls || i === Nc - 1 ? evalList(list, ctx) : { cycles: 0, useful: 0, Edp: 0, Eidle: 0, Esram: 0, Edram: 0, Estatic: 0, dramB: 0 };
+    const t = Ls || i === 0 || i === Nc - 1 ? evalList(list, ctx) : { cycles: 0, useful: 0, Edp: 0, Eidle: 0, Esram: 0, Edram: 0, Estatic: 0, dramB: 0 };
     const ts = t.cycles / FREQ + (i < Nc - 1 ? xferS : 0);
     stages.push({ t, ts });
     sum += ts; useful += t.useful; dramB += t.dramB;
@@ -289,6 +345,7 @@ export function simulate(p0) {
     if (p.designs && !p.designs.includes(d.id)) continue;
     const inst = instantiate(d, p.macsPerChiplet);
     if (!inst) { out.push({ id: d.id, design: d, invalid: `does not fit in ${p.macsPerChiplet} MACs` }); continue; }
+    if (p.modelObj.kind !== 'llm') { out.push(encodeResult(p, d, inst)); continue; }
     const pre = systemPass(p, d, inst, 'prefill', p.prompt);
     const dec = systemPass(p, d, inst, 'decode', ctxLen);
     const pp = p.parallel === 'pp' && p.chiplets > 1;
@@ -324,6 +381,24 @@ export function simulate(p0) {
     });
   }
   return out;
+}
+
+// Vision encoders and CNNs: one pass over `batch` images. Per-token fields hold per-image values so the
+// UI can reuse them (throughput = images/s, energy per token = energy per image, latency = time per batch).
+function encodeResult(p, d, inst) {
+  const r = systemPass(p, d, inst, 'encode', 0);
+  const E = totE(r.E), macs = p.chiplets * inst.macs, Bt = p.batch;
+  const area = p.chiplets * (inst.macs * d.energy[p.wFmt].um2_per_mac / DATA.utilization * 1e-6
+                             + p.sramKiB / 1024 * DATA.sram.mm2_per_mib);
+  return {
+    id: d.id, design: d, shape: inst.shape, macsPerChiplet: inst.macs, totalMacs: macs, extrapolated: inst.macs !== 256,
+    ttft_s: r.latency, tpot_s: r.latency, request_s: r.latency, throughput: Bt / r.period, decodeThroughput: Bt / r.period,
+    inFlight: p.parallel === 'pp' && p.chiplets > 1 ? p.chiplets * Bt : Bt, prefillShare: 1,
+    energyPerToken_J: E / Bt * 1e-12, onchipPerToken_J: (E - r.E.dram) / Bt * 1e-12,
+    breakdown_J: Object.fromEntries(Object.entries(r.E).map(([k, v]) => [k, v / Bt * 1e-12])),
+    power_W: E * 1e-12 / r.period, area_mm2: area, utilization: r.useful / (r.period * FREQ * macs),
+    commShare: r.comm / r.latency, idleChiplets: r.idleFrac, prefill: r, decode: r,
+  };
 }
 
 // Single-device evaluation of one GEMM list, used by check_engine.mjs against vmac_vs_sa.py.

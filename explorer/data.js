@@ -316,6 +316,7 @@ export const DATA = {
  "models": [
   {
    "name": "Llama-3.2-1B",
+   "kind": "llm",
    "hidden": 2048,
    "n_q_heads": 32,
    "n_kv_heads": 8,
@@ -328,6 +329,7 @@ export const DATA = {
   },
   {
    "name": "Llama-3.2-3B",
+   "kind": "llm",
    "hidden": 3072,
    "n_q_heads": 24,
    "n_kv_heads": 8,
@@ -340,6 +342,7 @@ export const DATA = {
   },
   {
    "name": "Llama-3.1-8B",
+   "kind": "llm",
    "hidden": 4096,
    "n_q_heads": 32,
    "n_kv_heads": 8,
@@ -352,6 +355,7 @@ export const DATA = {
   },
   {
    "name": "Qwen3-1.7B",
+   "kind": "llm",
    "hidden": 2048,
    "n_q_heads": 16,
    "n_kv_heads": 8,
@@ -364,6 +368,7 @@ export const DATA = {
   },
   {
    "name": "Qwen3-4B",
+   "kind": "llm",
    "hidden": 2560,
    "n_q_heads": 32,
    "n_kv_heads": 8,
@@ -376,6 +381,7 @@ export const DATA = {
   },
   {
    "name": "Gemma-3-1B",
+   "kind": "llm",
    "hidden": 1152,
    "n_q_heads": 4,
    "n_kv_heads": 1,
@@ -390,6 +396,7 @@ export const DATA = {
   },
   {
    "name": "gpt-oss-20b",
+   "kind": "llm",
    "hidden": 2880,
    "n_q_heads": 64,
    "n_kv_heads": 8,
@@ -406,6 +413,7 @@ export const DATA = {
   },
   {
    "name": "Gemma-3-270M",
+   "kind": "llm",
    "hidden": 640,
    "n_q_heads": 4,
    "n_kv_heads": 1,
@@ -420,6 +428,7 @@ export const DATA = {
   },
   {
    "name": "Granite-4.0-350M",
+   "kind": "llm",
    "hidden": 1024,
    "n_q_heads": 16,
    "n_kv_heads": 4,
@@ -432,6 +441,7 @@ export const DATA = {
   },
   {
    "name": "Qwen3-0.6B",
+   "kind": "llm",
    "hidden": 1024,
    "n_q_heads": 16,
    "n_kv_heads": 8,
@@ -440,6 +450,245 @@ export const DATA = {
    "vocab": 151936,
    "arch": {
     "layers": 28
+   }
+  },
+  {
+   "name": "Qwen3.5-0.8B vision",
+   "kind": "vision",
+   "hidden": 768,
+   "head_dim": 64,
+   "mlp": 3072,
+   "patches": 784,
+   "merged_tokens": 196,
+   "spatial_merge": 2,
+   "llm_hidden": 1024,
+   "n_q_heads": 12,
+   "n_kv_heads": 12,
+   "patch_k": 1536,
+   "merger": "mlp",
+   "arch": {
+    "layers": 12
+   }
+  },
+  {
+   "name": "Qwen3.5-4B vision",
+   "kind": "vision",
+   "hidden": 1024,
+   "head_dim": 64,
+   "mlp": 4096,
+   "patches": 784,
+   "merged_tokens": 196,
+   "spatial_merge": 2,
+   "llm_hidden": 2560,
+   "n_q_heads": 16,
+   "n_kv_heads": 16,
+   "patch_k": 1536,
+   "merger": "mlp",
+   "arch": {
+    "layers": 24
+   }
+  },
+  {
+   "name": "SigLIP-so400m (Gemma 3 4B)",
+   "kind": "vision",
+   "hidden": 1152,
+   "head_dim": 72,
+   "mlp": 4304,
+   "patches": 4096,
+   "merged_tokens": 256,
+   "spatial_merge": 4,
+   "llm_hidden": 2560,
+   "n_q_heads": 16,
+   "n_kv_heads": 16,
+   "patch_k": 588,
+   "merger": "linear",
+   "arch": {
+    "layers": 27
+   }
+  },
+  {
+   "name": "ResNet-50",
+   "kind": "cnn",
+   "gemms": [
+    {
+     "group": "conv1",
+     "M": 12544,
+     "N": 64,
+     "K": 147,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv2",
+     "M": 3136,
+     "N": 64,
+     "K": 64,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv2",
+     "M": 3136,
+     "N": 64,
+     "K": 576,
+     "count": 3,
+     "per_image": true
+    },
+    {
+     "group": "conv2",
+     "M": 3136,
+     "N": 256,
+     "K": 64,
+     "count": 3,
+     "per_image": true
+    },
+    {
+     "group": "conv2",
+     "M": 3136,
+     "N": 256,
+     "K": 64,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv2",
+     "M": 3136,
+     "N": 64,
+     "K": 256,
+     "count": 2,
+     "per_image": true
+    },
+    {
+     "group": "conv3",
+     "M": 3136,
+     "N": 128,
+     "K": 256,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv3",
+     "M": 784,
+     "N": 128,
+     "K": 1152,
+     "count": 4,
+     "per_image": true
+    },
+    {
+     "group": "conv3",
+     "M": 784,
+     "N": 512,
+     "K": 128,
+     "count": 4,
+     "per_image": true
+    },
+    {
+     "group": "conv3",
+     "M": 784,
+     "N": 512,
+     "K": 256,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv3",
+     "M": 784,
+     "N": 128,
+     "K": 512,
+     "count": 3,
+     "per_image": true
+    },
+    {
+     "group": "conv4",
+     "M": 784,
+     "N": 256,
+     "K": 512,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv4",
+     "M": 196,
+     "N": 256,
+     "K": 2304,
+     "count": 6,
+     "per_image": true
+    },
+    {
+     "group": "conv4",
+     "M": 196,
+     "N": 1024,
+     "K": 256,
+     "count": 6,
+     "per_image": true
+    },
+    {
+     "group": "conv4",
+     "M": 196,
+     "N": 1024,
+     "K": 512,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv4",
+     "M": 196,
+     "N": 256,
+     "K": 1024,
+     "count": 5,
+     "per_image": true
+    },
+    {
+     "group": "conv5",
+     "M": 196,
+     "N": 512,
+     "K": 1024,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv5",
+     "M": 49,
+     "N": 512,
+     "K": 4608,
+     "count": 3,
+     "per_image": true
+    },
+    {
+     "group": "conv5",
+     "M": 49,
+     "N": 2048,
+     "K": 512,
+     "count": 3,
+     "per_image": true
+    },
+    {
+     "group": "conv5",
+     "M": 49,
+     "N": 2048,
+     "K": 1024,
+     "count": 1,
+     "per_image": true
+    },
+    {
+     "group": "conv5",
+     "M": 49,
+     "N": 512,
+     "K": 2048,
+     "count": 2,
+     "per_image": true
+    },
+    {
+     "group": "FC",
+     "M": 1,
+     "N": 1000,
+     "K": 2048,
+     "count": 1,
+     "per_image": false
+    }
+   ],
+   "arch": {
+    "layers": 54
    }
   }
  ]

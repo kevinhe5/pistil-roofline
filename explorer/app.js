@@ -26,18 +26,24 @@ const DEFAULTS = { model: 'Llama-3.2-1B', batch: 1, prompt: 512, output: 256, wF
   dramPJbit: 8.8, sramKiB: 352 };
 const SWEEPABLE = ['memBW', 'macsPerChiplet', 'chiplets', 'batch', 'linkBW', 'prompt', 'output'];
 
-const METRICS = {
-  throughput: { label: 'Throughput (tok/s)', get: r => r.throughput, better: 'high' },
-  energy: { label: 'Energy/token (mJ)', get: r => r.energyPerToken_J * 1e3, better: 'low' },
-  onchip: { label: 'On-chip energy/token (mJ)', get: r => r.onchipPerToken_J * 1e3, better: 'low' },
-  tpot: { label: 'TPOT (ms)', get: r => r.tpot_s * 1e3, better: 'low' },
-  ttft: { label: 'TTFT (ms)', get: r => r.ttft_s * 1e3, better: 'low' },
-  request: { label: 'Request latency (s)', get: r => r.request_s, better: 'low' },
-  tokj: { label: 'Tokens per joule', get: r => 1 / r.energyPerToken_J, better: 'high' },
+const METRICS = {   // label for LLMs, vlabel for vision encoders and CNNs (per image); llm / img: only for that kind
+  throughput: { label: 'Throughput (tok/s)', vlabel: 'Throughput (img/s)', get: r => r.throughput, better: 'high' },
+  energy: { label: 'Energy/token (mJ)', vlabel: 'Energy/image (mJ)', get: r => r.energyPerToken_J * 1e3, better: 'low' },
+  onchip: { label: 'On-chip energy/token (mJ)', vlabel: 'On-chip energy/image (mJ)', get: r => r.onchipPerToken_J * 1e3, better: 'low' },
+  tpot: { label: 'TPOT (ms)', llm: true, get: r => r.tpot_s * 1e3, better: 'low' },
+  ttft: { label: 'TTFT (ms)', llm: true, get: r => r.ttft_s * 1e3, better: 'low' },
+  request: { label: 'Request latency (s)', llm: true, get: r => r.request_s, better: 'low' },
+  latency: { label: 'Latency per batch (ms)', img: true, get: r => r.ttft_s * 1e3, better: 'low' },
+  tokj: { label: 'Tokens per joule', vlabel: 'Images per joule', get: r => 1 / r.energyPerToken_J, better: 'high' },
   power: { label: 'Power (W)', get: r => r.power_W, better: 'low' },
   area: { label: 'Area (mm²)', get: r => r.area_mm2, better: 'low' },
   util: { label: 'Utilization (%)', get: r => 100 * r.utilization, better: 'high' },
 };
+const isLLM = () => DATA.models.find(m => m.name === S.model).kind === 'llm';
+const metricList = () => Object.entries(METRICS).filter(([, m]) => isLLM() ? !m.img : !m.llm);
+const lab = m => (!isLLM() && m.vlabel) ? m.vlabel : m.label;
+const LLM_ONLY = new Set(['prompt', 'output', 'kvFmt']);
+const sweepable = () => SWEEPABLE.filter(k => isLLM() || !LLM_ONLY.has(k));
 const PARTS = [['datapath', 'Datapath'], ['sram', 'SRAM'], ['dram', 'DRAM'], ['link', 'Links'], ['static', 'Static']];
 const FAMILY = { os: { name: 'OS arrays', color: 'var(--f-os)' }, pistil: { name: 'PISTIL VMACs', color: 'var(--f-pistil)' },
                  eqreg: { name: 'VMAC, OS-equal registers', color: 'var(--f-eqreg)' } };
@@ -98,7 +104,7 @@ function showTip(html, ev) {
 }
 const hideTip = () => { tip.style.display = 'none'; };
 function tipFor(r) {
-  const rows = Object.values(METRICS).map(m => `<tr><td>${m.label}</td><td>${fmt(m.get(r))}</td></tr>`).join('');
+  const rows = metricList().map(([, m]) => `<tr><td>${lab(m)}</td><td>${fmt(m.get(r))}</td></tr>`).join('');
   return `<b>${r.design.label}</b><br><span style="color:var(--fg-2)">${r.shape} per chiplet</span><table>${rows}</table>`;
 }
 function params(over = {}) {
@@ -118,14 +124,22 @@ function buildControls() {
   rb.onclick = reset; box.appendChild(rb);
   let group = null;
   for (const k of KNOBS) {
+    if (!isLLM() && LLM_ONLY.has(k.id)) continue;
     if (k.group !== group) { group = k.group; const h = document.createElement('h2'); h.textContent = group; box.appendChild(h); }
     const w = document.createElement('div'); w.className = 'knob';
     const lab = document.createElement('label');
-    lab.innerHTML = `<span>${k.label}</span><span class="val" id="v-${k.id}"></span>`;
+    const name = k.id === 'batch' && !isLLM() ? 'Batch size (images)' : k.label;
+    lab.innerHTML = `<span>${name}</span><span class="val" id="v-${k.id}"></span>`;
     w.appendChild(lab);
     if (k.type === 'select') {
       const s = document.createElement('select');
-      for (const o of k.options) s.add(new Option(o, o));
+      if (k.id === 'model') {
+        for (const [kind, title] of [['llm', 'Language models'], ['vision', 'Vision encoders'], ['cnn', 'CNNs']]) {
+          const g = document.createElement('optgroup'); g.label = title;
+          for (const m of DATA.models.filter(x => x.kind === kind)) g.appendChild(new Option(m.name, m.name));
+          s.appendChild(g);
+        }
+      } else for (const o of k.options) s.add(new Option(o, o));
       s.value = S[k.id]; s.onchange = () => set(k.id, s.value);
       w.appendChild(s);
     } else if (k.type === 'range') {
@@ -167,7 +181,8 @@ function updateVals() {
 }
 function set(id, v) {
   S[id] = v;
-  if (['wFmt', 'kvFmt', 'parallel', 'reconfig'].includes(id)) buildControls(); else updateVals();
+  if (id === 'model') { syncViewForKind(); buildControls(); }
+  else if (['wFmt', 'kvFmt', 'parallel', 'reconfig'].includes(id)) buildControls(); else updateVals();
   render();
 }
 
@@ -228,10 +243,10 @@ function drawScatter(res) {
   const f = frame($('scatter'), 380, { l: 70, r: 24, t: 14, b: 46 });
   const mx = METRICS[S.scX], my = METRICS[S.scY];
   const pts = res.filter(visible).map(r => ({ r, x: mx.get(r), y: my.get(r) }));
-  $('sc-title').textContent = `${my.label.replace(/ \(.*/, '')} vs ${mx.label.replace(/ \(.*/, '').toLowerCase()}`;
+  $('sc-title').textContent = `${lab(my).replace(/ \(.*/, '')} vs ${lab(mx).replace(/ \(.*/, '').toLowerCase()}`;
   if (!pts.length) return;
   const xs = linScale(pts.map(p => p.x), f.m.l, f.m.l + f.iw), ys = linScale(pts.map(p => p.y), f.m.t + f.ih, f.m.t);
-  axes(f, xs, ys, mx.label, my.label);
+  axes(f, xs, ys, lab(mx), lab(my));
   // Pareto front: better in both directions
   const bx = mx.better === 'high' ? 1 : -1, by = my.better === 'high' ? 1 : -1;
   // near-ties (< 0.1%) count as equal, so numerically identical designs don't both look optimal
@@ -259,7 +274,7 @@ function drawScatter(res) {
 
 function drawSweep() {
   const kn = KNOBS.find(k => k.id === S.swKnob), met = METRICS[S.swMetric];
-  $('sw-title').textContent = `${met.label.replace(/ \(.*/, '')} vs ${kn.label.replace(/ \(.*/, '').toLowerCase()}`;
+  $('sw-title').textContent = `${lab(met).replace(/ \(.*/, '')} vs ${kn.label.replace(/ \(.*/, '').toLowerCase()}`;
   const vals = kn.values;
   const series = {};
   for (const v of vals) for (const r of simulate(params({ [S.swKnob]: v }))) {
@@ -270,7 +285,7 @@ function drawSweep() {
   const all = Object.values(series).flatMap(s => s.pts.map(p => p.y));
   if (!all.length) return;
   const xs = logScale(vals, f.m.l, f.m.l + f.iw), ys = linScale(all, f.m.t + f.ih, f.m.t, true);
-  axes(f, xs, ys, kn.label, met.label, v => (Number.isInteger(v / 1024) && v >= 1024) ? `${v / 1024}K` : v.toLocaleString());
+  axes(f, xs, ys, kn.label, lab(met), v => (Number.isInteger(v / 1024) && v >= 1024) ? `${v / 1024}K` : v.toLocaleString());
   const cur = +S[S.swKnob];
   if (cur >= vals[0] && cur <= vals[vals.length - 1]) el('line', { x1: xs.map(cur), x2: xs.map(cur), y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--fg-3)', 'stroke-width': 1, 'stroke-dasharray': '2 3' }, f.svg);
   const layer = el('g', {}, f.svg);
@@ -311,7 +326,7 @@ function drawBars(res) {
     el('line', { x1: xs.map(t), x2: xs.map(t), y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--grid)' }, f.svg);
     el('text', { x: xs.map(t), y: f.m.t + f.ih + 14, 'text-anchor': 'middle' }, f.svg).textContent = xs.ticks.fmt(t);
   }
-  el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = 'Energy/token (mJ)';
+  el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = isLLM() ? 'Energy/token (mJ)' : 'Energy/image (mJ)';
   rows.forEach((r, i) => {
     const y = f.m.t + i * rowH + 4, h = rowH - 8;
     symbol(member[r.id], f.m.l - 218, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
@@ -321,7 +336,7 @@ function drawBars(res) {
       const v = r.breakdown_J[k] * 1e3, w = xs.map(v) - xs.map(0);
       if (w <= 0.3) continue;
       const seg = el('rect', { x: x0, y, width: Math.max(0.5, w - 2), height: h, fill: `var(--p-${k})`, rx: 0 }, f.svg);
-      seg.addEventListener('mousemove', ev => showTip(`<b>${r.design.label}</b><br>${name}: ${fmt(v)} mJ/token (${(100 * v / tot(r)).toFixed(0)}%)`, ev));
+      seg.addEventListener('mousemove', ev => showTip(`<b>${r.design.label}</b><br>${name}: ${fmt(v)} mJ/${isLLM() ? 'token' : 'image'} (${(100 * v / tot(r)).toFixed(0)}%)`, ev));
       seg.addEventListener('mouseleave', hideTip);
       x0 += w;
     }
@@ -330,7 +345,7 @@ function drawBars(res) {
 }
 
 function drawTable(res) {
-  const cols = [['design', 'Design'], ['shape', 'Shape'], ...Object.entries(METRICS).map(([k, m]) => [k, m.label]), ['comm', 'Link time (%)'], ['prefill', 'Prefill time (%)']];
+  const cols = [['design', 'Design'], ['shape', 'Shape'], ...metricList().map(([k, m]) => [k, lab(m)]), ['comm', 'Link time (%)'], ...(isLLM() ? [['prefill', 'Prefill time (%)']] : [])];
   const val = (r, k) => k === 'design' ? r.design.label : k === 'shape' ? r.shape : k === 'comm' ? 100 * r.commShare : k === 'prefill' ? 100 * r.prefillShare : METRICS[k].get(r);
   const rows = res.filter(r => !r.invalid).slice().sort((a, b) => {
     const x = val(a, S.sortKey), y = val(b, S.sortKey);
@@ -354,7 +369,8 @@ function drawTable(res) {
 function drawTiles(res) {
   const vis = res.filter(visible);
   const best = (m, dir) => vis.reduce((b, r) => (b === null || (dir === 'high' ? METRICS[m].get(r) > METRICS[m].get(b) : METRICS[m].get(r) < METRICS[m].get(b)) ? r : b), null);
-  const tiles = [['throughput', 'Best throughput', 'tok/s'], ['energy', 'Lowest energy/token', 'mJ'], ['tpot', 'Lowest TPOT', 'ms'], ['area', 'Smallest area', 'mm²']];
+  const tiles = isLLM() ? [['throughput', 'Best throughput', 'tok/s'], ['energy', 'Lowest energy/token', 'mJ'], ['tpot', 'Lowest TPOT', 'ms'], ['area', 'Smallest area', 'mm²']]
+    : [['throughput', 'Best throughput', 'img/s'], ['energy', 'Lowest energy/image', 'mJ'], ['latency', 'Lowest latency', 'ms'], ['area', 'Smallest area', 'mm²']];
   $('tiles').innerHTML = tiles.map(([m, k, u]) => {
     const r = best(m, METRICS[m].better);
     if (!r) return '';
@@ -372,7 +388,7 @@ function drawWarnings(res) {
   if (inv.length) w.push(`Hidden (too few MACs): ${inv.map(r => r.design.label).join(', ')}`);
   const idle = Math.max(...res.filter(r => !r.invalid).map(r => r.idleChiplets));
   if (S.chiplets > 1 && S.parallel === 'tp' && idle > 0.01) w.push(`${(100 * idle).toFixed(0)}% of chiplets idle during attention`);
-  if (S.chiplets > 1 && S.parallel === 'pp') w.push(`${S.chiplets * S.batch} sequences in flight`);
+  if (S.chiplets > 1 && S.parallel === 'pp') w.push(`${S.chiplets * S.batch} ${isLLM() ? 'sequences' : 'images'} in flight`);
   if (S.parallel === 'pp' && S.chiplets > nLayers) w.push('Some pipeline stages are empty');
   $('warns').innerHTML = w.map(x => `<div class="warn">${x}</div>`).join('');
 }
@@ -382,6 +398,7 @@ function drawNotes() {
   <li>Latency: JS port of latency_model.py (matches Python to 4×10⁻⁶); perfect tiling; every GEMM of prefill and decode.</li>
   <li>Decode at mean context (prompt + output/2); prefill in ${DATA.chunk}-token chunks.</li>
   <li>Energy: N16 synthesis per design, measured at 256 MACs/chiplet and scaled per MAC; idle PEs gated; 25 °C leakage; no wires.</li>
+  <li>Vision encoders (Qwen3.5 ViTs, Gemma 3 SigLIP at 896 px) and ResNet-50: one pass per batch of images, BF16 activations; metrics per image. ResNet-50 tensor parallel splits each conv by output channels and all-gathers its output.</li>
   <li>Tensor parallel: 2 ring all-reduces per layer, attention split by heads or sequence. Pipeline: layers split, LM head on last stage. Link time not overlapped.</li>
   <li>Defaults: PISTIL (4 × 64 MACs, 51.2 GB/s, measured link and DRAM energy).</li>
   <li>Not modeled: reconfiguration, DRAM capacity.</li></ul>`;
@@ -400,13 +417,22 @@ function fillSelect(id, entries, key) {
   for (const [k, name] of entries) s.add(new Option(name, k));
   s.value = S[key]; s.onchange = () => { S[key] = s.value; render(); };
 }
-fillSelect('sc-x', Object.entries(METRICS).map(([k, m]) => [k, m.label]), 'scX');
-fillSelect('sc-y', Object.entries(METRICS).map(([k, m]) => [k, m.label]), 'scY');
-fillSelect('sw-knob', SWEEPABLE.map(k => [k, KNOBS.find(x => x.id === k).label]), 'swKnob');
-fillSelect('sw-metric', Object.entries(METRICS).map(([k, m]) => [k, m.label]), 'swMetric');
+// Keep chart selections valid for the current model kind (e.g. TPOT does not exist for a CNN) and relabel them.
+function syncViewForKind() {
+  const keys = metricList().map(([k]) => k);
+  const swap = k => keys.includes(k) ? k : (k === 'tpot' || k === 'ttft' || k === 'request' ? 'latency' : k === 'latency' ? 'tpot' : 'energy');
+  S.scX = swap(S.scX); S.scY = swap(S.scY); S.swMetric = swap(S.swMetric);
+  if (!['design', 'shape', 'comm', 'prefill'].includes(S.sortKey)) S.sortKey = swap(S.sortKey);
+  if (!sweepable().includes(S.swKnob)) S.swKnob = 'batch';
+  fillSelect('sc-x', metricList().map(([k, m]) => [k, lab(m)]), 'scX');
+  fillSelect('sc-y', metricList().map(([k, m]) => [k, lab(m)]), 'scY');
+  fillSelect('sw-knob', sweepable().map(k => [k, KNOBS.find(x => x.id === k).label]), 'swKnob');
+  fillSelect('sw-metric', metricList().map(([k, m]) => [k, lab(m)]), 'swMetric');
+}
+syncViewForKind();
 function reset() {
   S = { ...S, ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
-  for (const [id, key] of [['sc-x', 'scX'], ['sc-y', 'scY'], ['sw-knob', 'swKnob'], ['sw-metric', 'swMetric']]) $(id).value = S[key];
+  syncViewForKind();
   buildControls(); buildLegend(); render();
 }
 $('copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(location.href).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1200); });
