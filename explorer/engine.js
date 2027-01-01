@@ -179,10 +179,8 @@ export function parseConfig(row) {
 function maxMOf(row) {
   const fam = parseInt(row['Config ID'].slice(1), 10);
   if (fam === 6) return 0;
-  if (fam === 4 && String(row['Mode / dataflow']).includes('GEMV')) {   // passes.runnable: M <= max(8, rows/2)
-    const R = parseInt(String(row.Configuration).split('x')[0], 10);
-    return Math.max(8, Math.floor(R / 2));
-  }
+  // S04 GEMV mode: offered at any M inside the reconfigurable design (gemvModeCycles handles M tokens); it is
+  // chosen only when it is the fastest configuration. (passes.runnable caps the stand-alone GEMV design at M <= 8.)
   return Infinity;
 }
 
@@ -506,6 +504,15 @@ function systemPass(p, design, inst, stage, T) {
   if (p.parallel === 'tp' || Nc === 1) {
     const { list, comm, idleFrac } = tensorParallel(m, gemms, stage, T, Bt, Nc);
     const t = evalList(list, ctx);
+    // Padding (instances or columns rounded up per chiplet, the replicated MoE router) runs but is not useful work:
+    // count only the model's real MACs as useful and charge the rest at the idle-PE rate.
+    const realUseful = gemms.reduce((acc, [, M, N, K, c]) => acc + c * M * N * K, 0);
+    const pad = Nc * t.useful > 0 ? Math.min(1, realUseful / (Nc * t.useful)) : 1;
+    if (pad < 1) {
+      const eIdle = t.Eidle / Math.max(1, t.cycles * inst.macs - t.useful) || e.e_idle;   // mean idle pJ per PE-cycle
+      t.Eidle += t.useful * (1 - pad) * (isFinite(eIdle) ? eIdle : e.e_idle);
+      t.Edp *= pad; t.useful *= pad;
+    }
     let commS = 0, linkB = 0;
     for (const cm of comm) { const r = collective(cm, p.linkBW, p.linkLatNs); commS += r.seconds; linkB += r.bytesMoved; }
     const busy = t.cycles / FREQ;
