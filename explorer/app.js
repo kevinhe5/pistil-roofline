@@ -1,5 +1,5 @@
 // UI for the design-space explorer. All numbers come from engine.js (a checked port of the Python model).
-import { simulate, designsFor, DATA } from './engine.js?v=20270101151233';
+import { simulate, designsFor, DATA } from './engine.js?v=20270101152355';
 
 // ------------------------------------------------------------------ settings
 const geo = (a, b, n) => Array.from({ length: n }, (_, i) => +(a * Math.pow(b / a, i / (n - 1))).toPrecision(3));
@@ -59,7 +59,9 @@ const VAR_SHAPE = { PISTIL: 'circle', W2: 'square', W4: 'triangle', W8: 'diamond
 const shapeOf = d => d.family === 'os' ? OS_SHAPES[Math.log2(d.rows)] : VAR_SHAPE[d.id] || 'circle';
 const designs = () => designsFor(+S.macsPerChiplet);
 
-const VIEW_DEFAULTS = { scX: 'throughput', scY: 'energy', sc2X: 'area', sc2Y: 'throughput', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
+// Pareto charts: chart i uses the state keys PK[i] for its x and y metrics; S.nPareto charts are shown (1-4).
+const PK = [['scX', 'scY'], ['sc2X', 'sc2Y'], ['sc3X', 'sc3Y'], ['sc4X', 'sc4Y']];
+const VIEW_DEFAULTS = { nPareto: 2, scX: 'throughput', scY: 'energy', sc2X: 'area', sc2Y: 'throughput', sc3X: 'tpot', sc3Y: 'onchip', sc4X: 'ttft', sc4Y: 'area', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
 let S = { ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
 try { if (location.hash.length > 1) S = { ...S, ...JSON.parse(decodeURIComponent(location.hash.slice(1))) }; } catch (e) { /* ignore bad hash */ }
 // validate a shared or hand-edited hash: unknown values fall back to defaults, sliders snap to their steps
@@ -72,7 +74,8 @@ try { if (location.hash.length > 1) S = { ...S, ...JSON.parse(decodeURIComponent
     } else if (k.type === 'seg' && !k.options.includes(S[k.id])) S[k.id] = DEFAULTS[k.id];
     else if (k.type === 'number' && !(isFinite(+S[k.id]) && +S[k.id] >= 0)) S[k.id] = DEFAULTS[k.id];
   }
-  for (const key of ['scX', 'scY', 'sc2X', 'sc2Y', 'swMetric', 'sortKey']) if (!(S[key] in METRICS) && !['design', 'shape', 'comm', 'prefill'].includes(S[key])) S[key] = VIEW_DEFAULTS[key];
+  S.nPareto = [1, 2, 3, 4].includes(+S.nPareto) ? +S.nPareto : VIEW_DEFAULTS.nPareto;
+  for (const key of [...PK.flat(), 'swMetric', 'sortKey']) if (!(S[key] in METRICS) && !['design', 'shape', 'comm', 'prefill'].includes(S[key])) S[key] = VIEW_DEFAULTS[key];
   if (!SWEEPABLE.includes(S.swKnob)) S.swKnob = VIEW_DEFAULTS.swKnob;
   if (!Array.isArray(S.hidden)) S.hidden = [];
   if (!Array.isArray(S.hiddenGroups)) S.hiddenGroups = [];
@@ -522,7 +525,9 @@ function render() {
   location.replace('#' + encodeURIComponent(JSON.stringify(S)));
   nLayers = DATA.models.find(m => m.name === S.model).arch.layers;
   const res = simulate(params());
-  drawWarnings(res); drawScatter(res); drawScatter(res, 'scatter2', 'sc2-title', 'sc2X', 'sc2Y'); drawSweep(); drawBars(res); drawTable(res);
+  drawWarnings(res);
+  for (let i = 0; i < S.nPareto; i++) drawScatter(res, `scatter-${i}`, `sc-title-${i}`, PK[i][0], PK[i][1]);
+  drawSweep(); drawBars(res); drawTable(res);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -535,15 +540,26 @@ function fillSelect(id, entries, key) {
 function syncViewForKind() {
   const keys = metricList().map(([k]) => k);
   const swap = k => keys.includes(k) ? k : (k === 'tpot' || k === 'ttft' || k === 'request' ? 'latency' : k === 'latency' ? 'tpot' : 'energy');
-  S.scX = swap(S.scX); S.scY = swap(S.scY); S.sc2X = swap(S.sc2X); S.sc2Y = swap(S.sc2Y); S.swMetric = swap(S.swMetric);
+  for (const k of PK.flat()) S[k] = swap(S[k]);
+  S.swMetric = swap(S.swMetric);
   if (!['design', 'shape', 'comm', 'prefill'].includes(S.sortKey)) S.sortKey = swap(S.sortKey);
   if (!sweepable().includes(S.swKnob)) S.swKnob = 'batch';
-  fillSelect('sc-x', metricList().map(([k, m]) => [k, lab(m)]), 'scX');
-  fillSelect('sc-y', metricList().map(([k, m]) => [k, lab(m)]), 'scY');
-  fillSelect('sc2-x', metricList().map(([k, m]) => [k, lab(m)]), 'sc2X');
-  fillSelect('sc2-y', metricList().map(([k, m]) => [k, lab(m)]), 'sc2Y');
+  buildScatterCards();
   fillSelect('sw-knob', sweepable().map(k => [k, KNOBS.find(x => x.id === k).label]), 'swKnob');
   fillSelect('sw-metric', metricList().map(([k, m]) => [k, lab(m)]), 'swMetric');
+}
+function buildScatterCards() {
+  const box = $('scatters'); box.innerHTML = '';
+  for (let i = 0; i < S.nPareto; i++) {
+    const c = document.createElement('div'); c.className = 'card';
+    c.innerHTML = `<h3 id="sc-title-${i}"></h3><div class="cap">Ringed = Pareto-optimal</div>
+      <div class="row">x <select id="sc-x-${i}"></select> y <select id="sc-y-${i}"></select></div><div id="scatter-${i}"></div>`;
+    box.appendChild(c);
+    fillSelect(`sc-x-${i}`, metricList().map(([k, m]) => [k, lab(m)]), PK[i][0]);
+    fillSelect(`sc-y-${i}`, metricList().map(([k, m]) => [k, lab(m)]), PK[i][1]);
+  }
+  const n = $('n-pareto'); n.value = String(S.nPareto);
+  n.onchange = () => { S.nPareto = +n.value; buildScatterCards(); render(); };
 }
 syncViewForKind();
 function reset() {

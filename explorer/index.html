@@ -51,6 +51,9 @@ button:hover { border-color: var(--fg-3); }
 @media (max-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr); } aside { position: static; max-height: none; } }
 @media (max-width: 600px) { .layout { padding: 0 10px 24px; } header { padding: 14px 10px 8px; } .seg button { white-space: normal; padding: 4px 3px; } }
 .layout > * { min-width: 0; }
+.scatters { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; }
+.scatters > .card { min-width: 0; }
+@media (max-width: 700px) { .scatters { grid-template-columns: minmax(0, 1fr); } }
 html, body { overflow-x: hidden; } header .right { flex-wrap: wrap; } .knob select, .knob input, .row select { max-width: 100%; }
 aside { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); margin: 14px 0 6px; font-weight: 600; }
@@ -119,18 +122,8 @@ table.data th.sorted::after { content: " ▾"; }
       <div class="legend" id="legend"></div>
     </div>
     <div class="warns" id="warns"></div>
-    <div class="card">
-      <h3 id="sc-title">Energy per token vs throughput</h3>
-      <div class="cap">Ringed = Pareto-optimal</div>
-      <div class="row">x <select id="sc-x"></select> y <select id="sc-y"></select></div>
-      <div id="scatter"></div>
-    </div>
-    <div class="card">
-      <h3 id="sc2-title">Second Pareto view</h3>
-      <div class="cap">Ringed = Pareto-optimal</div>
-      <div class="row">x <select id="sc2-x"></select> y <select id="sc2-y"></select></div>
-      <div id="scatter2"></div>
-    </div>
+    <div class="row" style="margin:0">Pareto charts <select id="n-pareto" aria-label="Number of Pareto charts"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+    <div id="scatters" class="scatters"></div>
     <div class="card">
       <h3 id="sw-title">Sweep</h3>
       <div class="cap">Dotted line = current value</div>
@@ -149,6 +142,6 @@ table.data th.sorted::after { content: " ▾"; }
   </main>
 </div>
 <div class="tip" id="tip"></div>
-<script type="module" src="app.js?v=20270101151233"></script>
+<script type="module" src="app.js?v=20270101152355"></script>
 </body>
 </html>
