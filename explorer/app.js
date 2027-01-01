@@ -1,5 +1,5 @@
 // UI for the design-space explorer. All numbers come from engine.js (a checked port of the Python model).
-import { simulate, designsFor, DATA } from './engine.js';
+import { simulate, designsFor, DATA } from './engine.js?v=20270101135424';
 
 // ------------------------------------------------------------------ settings
 const geo = (a, b, n) => Array.from({ length: n }, (_, i) => +(a * Math.pow(b / a, i / (n - 1))).toPrecision(3));
