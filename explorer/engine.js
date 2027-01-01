@@ -179,7 +179,10 @@ export function parseConfig(row) {
 function maxMOf(row) {
   const fam = parseInt(row['Config ID'].slice(1), 10);
   if (fam === 6) return 0;
-  if (fam === 4 && String(row['Mode / dataflow']).includes('GEMV')) return 8;
+  if (fam === 4 && String(row['Mode / dataflow']).includes('GEMV')) {   // passes.runnable: M <= max(8, rows/2)
+    const R = parseInt(String(row.Configuration).split('x')[0], 10);
+    return Math.max(8, Math.floor(R / 2));
+  }
   return Infinity;
 }
 
@@ -200,6 +203,7 @@ const RC = { HSA: ['04'], VSA4: ['05', 0], VSA8: ['05', 1], SISA: ['07'], LIZTAI
 const RC_NAME = { HSA: 'HSA (OS + GEMV mode)', VSA4: 'VMAC + OS split', VSA8: 'VMAC + OS split', SISA: 'SISA', LIZTAIL: 'LizTail',
                   PLANARIA: 'Planaria', DYNACORE: 'DynaCore', SARA: 'SARA', REDAS: 'ReDas (PE bypass)', DESA: 'DESA (hybrid OS/WS)' };
 function scaledReconfigConfigs(id, macs) {
+  if ((id === 'PLANARIA' || id === 'DYNACORE') && macs < 256) return null;   // 16 units below 4x4 each are not meaningful
   const [f, idx] = RC[id] || [];
   const e = f && RECONFIG[f] && RECONFIG[f][macs];
   if (!e || !e.rows.length) return null;
@@ -209,7 +213,7 @@ function reconfigLabel(id, macs) {
   const [f, idx] = RC[id];
   const e = RECONFIG[f][macs];
   const detail = idx === undefined ? e.physical : e.rows[idx].Configuration.replace(' array', '');
-  return { label: `${RC_NAME[id]}: ${detail}`, physical: e.physical };
+  return { label: `${RC_NAME[id]}: ${detail}`, physical: idx === undefined ? e.physical : detail };
 }
 setReconfigConfigs(scaledReconfigConfigs);
 
@@ -378,13 +382,18 @@ function evalList(list, ctx) {
   const bpc = ctx.bw / DATA.freq_ghz;
   const S = DATA.sram;
   const macs = ctx.inst.macs;
-  const leakMw = ctx.e.leak_mw_per_mac * macs + S.leak_mw_per_mib * ctx.sramMiB;
   const cache = new Map();
-  for (const [, M, N, K, c, kind] of list) {
+  for (const [grp, M, N, K, c, kind] of list) {
     if (!c || M <= 0 || N <= 0 || K <= 0) continue;
     const bA = B.BF16, bO = B.BF16;
-    const bB = kind === 'act' ? B.BF16 : B[(kind === 'kv' ? ctx.kvFmt : ctx.wFmt).toUpperCase()];
-    const dram = dramBytes(M, N, K, bA, bB, bO);
+    const fmtB = kind === 'act' ? 'bf16' : kind === 'kv' ? ctx.kvFmt : ctx.wFmt;
+    const bB = B[fmtB.toUpperCase()];
+    // Jan 1, 2027: multiplier energy of this GEMM's B-operand format (attention in prefill is BF16 x BF16,
+    // decode attention uses the KV format), as vmac_vs_sa.run / n16.design(eid, fb)
+    const e = ctx.energy ? ctx.energy[fmtB] : ctx.e;
+    const leakMw = e.leak_mw_per_mac * macs + S.leak_mw_per_mib * ctx.sramMiB;
+    // fused attention (FlashAttention-style): scores never leave the chip (latency_model.gemm_dram_bytes)
+    const dram = dramBytes(M, N, K, grp.startsWith('Attention PV') ? 0 : bA, bB, grp.startsWith('Attention QK^T') ? 0 : bO);
     const latOf = w => Math.round(DATA.dram_latency_cycles + pipeline(w.c, dram / bpc, w.n));
     const key = `${M},${N},${K},${bB}`;
     let w = cache.get(key);
@@ -395,8 +404,8 @@ function evalList(list, ctx) {
     const reads = sa + sb + sp / 2, writes = sp / 2 + so + dram;
     t.cycles += c * lat;
     t.useful += c * useful;
-    t.Edp += c * useful * ctx.e.e_full;
-    t.Eidle += c * Math.max(0, lat * macs - useful) * ctx.e.e_idle;
+    t.Edp += c * useful * e.e_full;
+    t.Eidle += c * Math.max(0, lat * macs - useful) * e.e_idle;
     t.Esram += c * (reads * S.read_pJ_B + writes * S.write_pJ_B + (reads + writes) * S.mux_pJ_B);
     t.Edram += c * dram * 8 * ctx.dramPJbit;
     t.Estatic += c * leakMw * 1e-3 * lat / FREQ * 1e12;
@@ -456,11 +465,11 @@ function tensorParallel(m, gemms, stage, T, Bt, Nc) {
         if (kind === 'kv') {                                                  // decode: split the context
           list.push(grp === 'Attention QK^T' ? [grp, M, ceil(N, s), K, layers, kind] : [grp, M, N, ceil(K, s), layers, kind]);
           if (grp === 'Attention PV')                                         // softmax combine of partial outputs
-            comm.push({ kind: 'gather', bytes: s * g * (hd + 2) * 4, count: layers * perLayer, ways: s });
+            comm.push({ kind: 'reduce', bytes: g * (hd + 2) * 4, count: layers * perLayer, ways: s, groups: perLayer });
         } else {                                                              // prefill: split query rows
           list.push([grp, ceil(M, s), N, K, layers, kind]);
           if (grp === 'Attention QK^T')                                       // every chiplet needs the chunk's K and V
-            comm.push({ kind: 'allgather', bytes: (M / g) * hkv * hd * 2 * 2 * Bt, count: layers, ways: s });
+            comm.push({ kind: 'allgather', bytes: (M / g) * hd * 2 * 2, count: layers * perLayer, ways: s, groups: perLayer });   // one head's K and V
         }
       }
     }
@@ -477,9 +486,10 @@ function collective(cm, linkGBps, hopNs) {
   if (p <= 1) return { seconds: 0, bytesMoved: 0 };
   let steps, frac;
   if (cm.kind === 'allreduce') { steps = 2 * (p - 1); frac = 2 * (p - 1) / p; }
-  else { steps = p - 1; frac = (p - 1) / p; }                                  // all-gather / gather
+  else { steps = p - 1; frac = (p - 1) / p; }                                  // all-gather / reduce (softmax combine)
   const per = frac * cm.bytes / (linkGBps * 1e9) + steps * hopNs * 1e-9;
-  return { seconds: cm.count * per, bytesMoved: cm.count * frac * cm.bytes * p };
+  // collectives on disjoint chiplet groups (attention split s ways per instance) run at the same time
+  return { seconds: Math.ceil(cm.count / (cm.groups || 1)) * per, bytesMoved: cm.count * frac * cm.bytes * p };
 }
 
 function scaleList(list, f) { return list.map(([g, M, N, K, c, k]) => [g, M, N, K, c * f, k]); }
@@ -490,7 +500,7 @@ function scaleList(list, f) { return list.map(([g, M, N, K, c, k]) => [g, M, N, 
 function systemPass(p, design, inst, stage, T) {
   const m = p.modelObj, Nc = p.chiplets, Bt = p.batch;
   const e = design.energy[p.wFmt];
-  const ctx = { inst, e, bw: p.memBW / Nc, wFmt: p.wFmt, kvFmt: p.kvFmt, dramPJbit: p.dramPJbit, sramMiB: p.sramKiB / 1024 };
+  const ctx = { inst, e, energy: design.energy, bw: p.memBW / Nc, wFmt: p.wFmt, kvFmt: p.kvFmt, dramPJbit: p.dramPJbit, sramMiB: p.sramKiB / 1024 };
   const idleW = (e.e_idle * inst.macs * FREQ + (e.leak_mw_per_mac * inst.macs + DATA.sram.leak_mw_per_mib * ctx.sramMiB) * 1e9) ; // pJ/s
   const gemms = passGemms(m, stage, T, Bt);
   if (p.parallel === 'tp' || Nc === 1) {
@@ -610,7 +620,7 @@ function encodeResult(p, d, inst) {
 export function evalSingle({ designId, macs, bw, wFmt, gemms, sramMiB, dramPJbit }) {
   const d = designsFor(macs).find(x => x.id === designId);
   const inst = instantiate(d, macs);
-  const t = evalList(gemms, { inst, e: d.energy[wFmt], bw, wFmt, kvFmt: wFmt, dramPJbit, sramMiB });
+  const t = evalList(gemms, { inst, e: d.energy[wFmt], energy: d.energy, bw, wFmt, kvFmt: wFmt, dramPJbit, sramMiB });
   return { latency_cycles: t.cycles, onchip_pJ: sumE(t) - t.Edram, dram_pJ: t.Edram, useful: t.useful };
 }
 

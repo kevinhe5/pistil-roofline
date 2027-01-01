@@ -15,7 +15,6 @@ const KNOBS = [
   { id: 'macsPerChiplet', group: 'System', label: 'MACs per chiplet', type: 'range', values: [16, 32, 64, 128, 256, 512, 1024, 2048, 4096] },
   { id: 'parallel', group: 'System', label: 'Parallelism', type: 'seg', options: ['tp', 'pp'], names: ['Tensor parallel', 'Pipeline'] },
   { id: 'linkBW', group: 'System', label: 'Link BW (GB/s)', type: 'range', values: [0.26, 0.52, 1.04, 2.08, 4.16, 8, 16, 32, 64, 128, 256], src: 'PISTIL measured' },
-  { id: 'reconfig', group: 'System', label: 'Reconfigurability', type: 'seg', options: ['fixed', 'later'], names: ['Fixed', 'Reconfigurable (later)'], disabled: ['later'] },
   { id: 'linkLatNs', group: 'Constants', label: 'Link latency (ns/hop)', type: 'number', step: 10, src: 'PISTIL measured' },
   { id: 'linkPJbit', group: 'Constants', label: 'Link energy (pJ/bit)', type: 'number', step: 0.1, src: 'PISTIL measured' },
   { id: 'dramPJbit', group: 'Constants', label: 'DRAM energy (pJ/bit)', type: 'number', step: 0.1, src: 'PISTIL measured' },
@@ -63,6 +62,22 @@ const designs = () => designsFor(+S.macsPerChiplet);
 const VIEW_DEFAULTS = { scX: 'throughput', scY: 'energy', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
 let S = { ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
 try { if (location.hash.length > 1) S = { ...S, ...JSON.parse(decodeURIComponent(location.hash.slice(1))) }; } catch (e) { /* ignore bad hash */ }
+// validate a shared or hand-edited hash: unknown values fall back to defaults, sliders snap to their steps
+(function validate() {
+  if (!DATA.models.some(m => m.name === S.model)) S.model = DEFAULTS.model;
+  for (const k of KNOBS) {
+    if (k.type === 'range') {
+      const v = +S[k.id];
+      S[k.id] = isFinite(v) && v > 0 ? k.values.reduce((b, x) => Math.abs(Math.log(x / v)) < Math.abs(Math.log(b / v)) ? x : b) : DEFAULTS[k.id];
+    } else if (k.type === 'seg' && !k.options.includes(S[k.id])) S[k.id] = DEFAULTS[k.id];
+    else if (k.type === 'number' && !(isFinite(+S[k.id]) && +S[k.id] >= 0)) S[k.id] = DEFAULTS[k.id];
+  }
+  for (const key of ['scX', 'scY', 'swMetric', 'sortKey']) if (!(S[key] in METRICS) && !['design', 'shape', 'comm', 'prefill'].includes(S[key])) S[key] = VIEW_DEFAULTS[key];
+  if (!SWEEPABLE.includes(S.swKnob)) S.swKnob = VIEW_DEFAULTS.swKnob;
+  if (!Array.isArray(S.hidden)) S.hidden = [];
+  if (!Array.isArray(S.hiddenGroups)) S.hiddenGroups = [];
+  S.sortDir = S.sortDir === -1 ? -1 : 1;
+})();
 
 // ------------------------------------------------------------------ helpers
 const $ = id => document.getElementById(id);
@@ -128,7 +143,8 @@ function params(over = {}) {
     prompt: +p.prompt, output: +p.output, parallel: p.parallel, sramKiB: +p.sramKiB };
 }
 let nLayers = 16;
-const visible = r => !r.invalid && !S.hidden.includes(r.id);
+const isHidden = d => S.hidden.includes(d.id) || (S.hiddenGroups || []).includes(groupOf(d));
+const visible = r => !r.invalid && !isHidden(r.design);
 
 // ------------------------------------------------------------------ controls
 function buildControls() {
@@ -191,7 +207,7 @@ function updateVals() {
   }
   const tot = S.chiplets * S.macsPerChiplet;
   $('v-macsPerChiplet').textContent = `${S.macsPerChiplet} (${tot.toLocaleString()} total)`;
-  $('v-memBW').textContent = `${S.memBW} (${fmt(S.memBW / S.chiplets)}/chiplet)`;
+  $('v-memBW').textContent = `${S.memBW} (${+(S.memBW / S.chiplets).toPrecision(3)}/chiplet)`;
 }
 function set(id, v) {
   S[id] = v;
@@ -210,20 +226,27 @@ function buildLegend() {
     if (!members.length) continue;
     const f = document.createElement('span'); f.className = 'fam'; f.textContent = FAMILY[g].name;
     f.style.cursor = 'pointer'; f.title = 'Click to hide or show the whole group';
-    f.onclick = () => {
-      const ids = members.map(d => d.id), allOff = ids.every(id => S.hidden.includes(id));
-      S.hidden = allOff ? S.hidden.filter(id => !ids.includes(id)) : [...new Set([...S.hidden, ...ids])];
+    f.onclick = () => {      // hides the group at every MAC count, including designs that only exist at other sizes
+      const hg = S.hiddenGroups || [], ids = members.map(d => d.id), off = hg.includes(g) || ids.every(id => S.hidden.includes(id));
+      S.hiddenGroups = off ? hg.filter(x => x !== g) : [...hg, g];
+      if (off) S.hidden = S.hidden.filter(id => !ids.includes(id));
       buildLegend(); render();
     };
     box.appendChild(f);
     for (const d of members) {
-      const it = document.createElement('span'); it.className = 'item' + (S.hidden.includes(d.id) ? ' off' : '');
+      const it = document.createElement('span'); it.className = 'item' + (isHidden(d) ? ' off' : '');
       it.setAttribute('role', 'button'); it.title = 'Click to hide or show';
       const sv = el('svg', { width: 14, height: 14, viewBox: '0 0 14 14' });
       symbol(shapeOf(d), 7, 7, 4.6, { fill: colorOf(d) }, sv);
       it.appendChild(sv);
       it.appendChild(document.createTextNode(d.label));
-      it.onclick = () => { S.hidden = S.hidden.includes(d.id) ? S.hidden.filter(x => x !== d.id) : [...S.hidden, d.id]; buildLegend(); render(); };
+      it.onclick = () => {
+        if ((S.hiddenGroups || []).includes(g)) {   // un-hiding one member of a hidden group: show only that one
+          S.hiddenGroups = S.hiddenGroups.filter(x => x !== g);
+          S.hidden = [...new Set([...S.hidden, ...members.filter(m => m.id !== d.id).map(m => m.id)])];
+        } else S.hidden = S.hidden.includes(d.id) ? S.hidden.filter(x => x !== d.id) : [...S.hidden, d.id];
+        buildLegend(); render();
+      };
       box.appendChild(it);
     }
   }
@@ -254,9 +277,12 @@ function axes(f, xs, ys, xl, yl, xFmt = fmt) {
 function linScale(vals, a, b, zero = false) {
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (zero) lo = Math.min(0, lo);
-  if (lo === hi) { lo = lo * 0.9; hi = hi * 1.1 || 1; }
+  const mid = (lo + hi) / 2, minSpan = 0.05 * Math.max(Math.abs(lo), Math.abs(hi)) || 1;
+  if (hi - lo < minSpan) { lo = zero ? Math.min(0, mid - minSpan / 2) : mid - minSpan / 2; hi = mid + minSpan / 2; }   // near-equal values stay near-equal
   const pad = (hi - lo) * 0.08; if (!zero || lo < 0) lo -= pad; hi += pad;
-  const t = ticks(lo, hi);
+  let t = ticks(lo, hi);
+  const step = t.length > 1 ? t[1] - t[0] : 0;
+  if (step && t[t.length - 1] < hi) { const f2 = t.fmt; t = [...t, +(t[t.length - 1] + step).toPrecision(10)]; t.fmt = f2; }   // a labelled tick above the top point
   lo = Math.min(lo, t[0]); hi = Math.max(hi, t[t.length - 1]);
   return { ticks: t, map: v => a + (v - lo) / (hi - lo) * (b - a) };
 }
@@ -269,8 +295,8 @@ function drawScatter(res) {
   const f = frame($('scatter'), 380, { l: 70, r: 24, t: 14, b: 46 });
   const mx = METRICS[S.scX], my = METRICS[S.scY];
   const pts = res.filter(visible).map(r => ({ r, x: mx.get(r), y: my.get(r) }));
-  $('sc-title').textContent = `${lab(my).replace(/ \(.*/, '')} vs ${lab(mx).replace(/ \(.*/, '').toLowerCase()}`;
-  if (!pts.length) return;
+  $('sc-title').textContent = `${lab(my).replace(/ \(.*/, '')} vs ${lab(mx).replace(/ \(.*/, '')}`;
+  if (!pts.length) { el('text', { x: f.W / 2, y: 180, 'text-anchor': 'middle' }, f.svg).textContent = 'No designs shown: turn some on in the legend.'; return; }
   const xs = linScale(pts.map(p => p.x), f.m.l, f.m.l + f.iw), ys = linScale(pts.map(p => p.y), f.m.t + f.ih, f.m.t);
   axes(f, xs, ys, lab(mx), lab(my));
   // Pareto front: better in both directions
@@ -287,24 +313,36 @@ function drawScatter(res) {
     el('circle', { cx: xs.map(p.x), cy: ys.map(p.y), r: 14, fill: 'transparent' }, g);
     g.addEventListener('mousemove', ev => showTip(tipFor(p.r), ev)); g.addEventListener('mouseleave', hideTip);
   }
-  // direct labels on at most 4 frontier points
-  const placed = [];
-  for (const p of front.slice(0, 4)) {
+  // direct labels: up to 3 Pareto points (the two ends first); each tries four positions and is skipped
+  // if every position overlaps another label, a point, or leaves the plot area
+  const pick = front.length <= 3 ? front : [front[0], front[front.length - 1], front[Math.floor(front.length / 2)]];
+  const boxes = pts.map(p => ({ x0: xs.map(p.x) - 7, x1: xs.map(p.x) + 7, y0: ys.map(p.y) - 7, y1: ys.map(p.y) + 7 }));
+  const hit = b => boxes.some(q => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
+  for (const p of pick) {
     const x = xs.map(p.x), y = ys.map(p.y);
-    let ly = y - 12; if (placed.some(q => Math.abs(q.y - ly) < 13 && Math.abs(q.x - x) < 150)) ly = y + 20;
-    placed.push({ x, y: ly });
-    const anchor = x > f.m.l + f.iw * 0.75 ? 'end' : 'start';
-    el('text', { x: x + (anchor === 'end' ? -8 : 8), y: ly, class: 'lab', 'text-anchor': anchor }, f.svg).textContent = p.r.design.label;
+    const t = el('text', { class: 'lab' }, f.svg); t.textContent = p.r.design.label;
+    const w = t.getComputedTextLength(), h = 13;
+    const cand = [[x + 10, y - 10, 'start'], [x - 10, y - 10, 'end'], [x + 10, y + 16, 'start'], [x - 10, y + 16, 'end']];
+    let ok = null;
+    for (const [tx, ty, an] of cand) {
+      const b = { x0: an === 'start' ? tx : tx - w, x1: an === 'start' ? tx + w : tx, y0: ty - h + 2, y1: ty + 2 };
+      if (b.x0 < f.m.l || b.x1 > f.m.l + f.iw || b.y0 < f.m.t || b.y1 > f.m.t + f.ih || hit(b)) continue;
+      ok = { tx, ty, an, b }; break;
+    }
+    if (!ok) { t.remove(); continue; }
+    t.setAttribute('x', ok.tx); t.setAttribute('y', ok.ty); t.setAttribute('text-anchor', ok.an);
+    boxes.push(ok.b);
   }
 }
 
 function drawSweep() {
   const kn = KNOBS.find(k => k.id === S.swKnob), met = METRICS[S.swMetric];
-  $('sw-title').textContent = `${lab(met).replace(/ \(.*/, '')} vs ${kn.label.replace(/ \(.*/, '').toLowerCase()}`;
+  $('sw-title').textContent = `${lab(met).replace(/ \(.*/, '')} vs ${kn.label.replace(/ \(.*/, '')}`;
   const vals = kn.values;
   const series = {};
+  const current = new Set(designs().map(d => d.id));   // the legend's designs only (MAC sweeps change the set)
   for (const v of vals) for (const r of simulate(params({ [S.swKnob]: v }))) {
-    if (!visible(r)) continue;
+    if (!visible(r) || !current.has(r.id)) continue;
     (series[r.id] = series[r.id] || { d: r.design, pts: [] }).pts.push({ v, y: met.get(r), r });
   }
   const f = frame($('sweep'), 360, { l: 70, r: 24, t: 14, b: 46 });
@@ -315,7 +353,8 @@ function drawSweep() {
   const cur = +S[S.swKnob];
   if (cur >= vals[0] && cur <= vals[vals.length - 1]) el('line', { x1: xs.map(cur), x2: xs.map(cur), y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--fg-3)', 'stroke-width': 1, 'stroke-dasharray': '2 3' }, f.svg);
   const layer = el('g', {}, f.svg);
-  for (const [id, s] of Object.entries(series)) {
+  const order = { reconfig: 0, vmac: 1, os: 2 };
+  for (const [id, s] of Object.entries(series).sort((a, b) => order[groupOf(b[1].d)] - order[groupOf(a[1].d)]).reverse()) {
     const g = el('g', { 'data-id': id }, layer);
     el('polyline', { points: s.pts.map(p => `${xs.map(p.v)},${ys.map(p.y)}`).join(' '), fill: 'none', stroke: colorOf(s.d), 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
     for (const p of s.pts) symbol(shapeOf(s.d), xs.map(p.v), ys.map(p.y), 4.2, { fill: colorOf(s.d), stroke: 'var(--surface)', 'stroke-width': 1.5 }, g);
@@ -337,7 +376,8 @@ function drawSweep() {
 
 function drawBars(res) {
   const rows = res.filter(visible);
-  const rowH = 26, f = frame($('bars'), rows.length * rowH + 64, { l: 310, r: 70, t: 30, b: 34 });
+  const narrow = $('bars').clientWidth < 760, L = narrow ? 150 : 310;
+  const rowH = 26, f = frame($('bars'), rows.length * rowH + 64, { l: L, r: 56, t: 30, b: 34 });
   if (!rows.length) return;
   const tot = r => PARTS.reduce((s, [k]) => s + r.breakdown_J[k] * 1e3, 0);
   const xs = linScale(rows.map(tot), f.m.l, f.m.l + f.iw, true);
@@ -355,8 +395,9 @@ function drawBars(res) {
   el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = isLLM() ? 'Energy/token (mJ)' : 'Energy/image (mJ)';
   rows.forEach((r, i) => {
     const y = f.m.t + i * rowH + 4, h = rowH - 8;
-    symbol(shapeOf(r.design), f.m.l - 298, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
-    el('text', { x: f.m.l - 288, y: y + h / 2 + 4, class: 'lab' }, f.svg).textContent = r.design.label;
+    symbol(shapeOf(r.design), f.m.l - L + 12, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
+    const tl = el('text', { x: f.m.l - L + 22, y: y + h / 2 + 4, class: 'lab' }, f.svg); tl.textContent = r.design.label;
+    while (tl.getComputedTextLength() > L - 30 && tl.textContent.length > 4) tl.textContent = tl.textContent.slice(0, -2) + '…';
     let x0 = xs.map(0);
     for (const [k, name] of PARTS) {
       const v = r.breakdown_J[k] * 1e3, w = xs.map(v) - xs.map(0);
@@ -375,13 +416,13 @@ function drawTable(res) {
   const val = (r, k) => k === 'design' ? r.design.label : k === 'shape' ? r.shape : k === 'comm' ? 100 * r.commShare : k === 'prefill' ? 100 * r.prefillShare : METRICS[k].get(r);
   const rows = res.filter(r => !r.invalid).slice().sort((a, b) => {
     const x = val(a, S.sortKey), y = val(b, S.sortKey);
-    return (typeof x === 'string' ? x.localeCompare(y) : x - y) * S.sortDir;
+    return (typeof x === 'string' ? x.localeCompare(y, undefined, { numeric: true }) : x - y) * S.sortDir;
   });
   const t = document.createElement('table'); t.className = 'data';
   const hr = t.insertRow();
   for (const [k, name] of cols) {
-    const th = document.createElement('th'); th.textContent = name; if (k === S.sortKey) th.className = 'sorted';
-    th.onclick = () => { S.sortDir = S.sortKey === k ? -S.sortDir : 1; S.sortKey = k; render(); };
+    const th = document.createElement('th'); th.textContent = name + (k === S.sortKey ? (S.sortDir > 0 ? ' ▴' : ' ▾') : '');
+    th.onclick = () => { S.sortDir = S.sortKey === k ? -S.sortDir : (METRICS[k] && METRICS[k].better === 'high' ? -1 : 1); S.sortKey = k; render(); };
     hr.appendChild(th);
   }
   for (const r of rows) {
@@ -406,15 +447,15 @@ function drawWarnings(res) {
 
 function drawNotes() {
   $('notes').innerHTML = `<h3 style="color:var(--fg);margin:0 0 6px;font-size:15px">Model</h3><ul>
-  <li>Latency: JS port of latency_model.py (matches Python to 4×10⁻⁶); perfect tiling; every GEMM of prefill and decode.</li>
+  <li>Latency: JS port of latency_model.py (matches Python to 4×10⁻⁶); perfect tiling; every GEMM of prefill and decode; attention fused (scores stay on chip).</li>
   <li>Decode at mean context (prompt + output/2); prefill in ${DATA.chunk}-token chunks.</li>
-  <li>Energy: N16 synthesis per design, measured at 256 MACs/chiplet and scaled per MAC; idle PEs gated; 25 °C leakage; no wires.</li>
+  <li>Energy: N16 synthesis per design, measured at 256 MACs/chiplet and scaled per MAC; multiplier energy follows each GEMM's operand format (attention in prefill is BF16 × BF16, decode attention uses the KV format); idle PEs gated; 25 °C leakage; no wires. ResNet-50 DRAM traffic counts the im2col-expanded input (overstated).</li>
   <li>Vision encoders (Qwen3.5 ViTs, Gemma 3 SigLIP at 896 px) and ResNet-50: one pass per batch of images, BF16 activations; metrics per image. ResNet-50 tensor parallel splits each conv by output channels and all-gathers its output.</li>
   <li>Tensor parallel: 2 ring all-reduces per layer, attention split by heads or sequence. Pipeline: layers split, LM head on last stage. Link time not overlapped.</li>
   <li>Reconfigurable designs (HSA, VMAC + OS split, SISA, LizTail, Planaria, DynaCore, SARA, ReDas, DESA): each GEMM runs on the fastest of the design's runtime configurations; structures scale with MACs per chiplet (at 256 they match the paper grids). Energy per MAC from each design's 256-MAC synthesis.</li>
   <li>Designs scale with MACs per chiplet: OS arrays R×C for R = 1 … √MACs (rows above 16 use the 16-row array's energy per MAC); PISTIL's 8-lane VMAC and weight buffers; VMACs with 16–128 lanes per unit (synthesized dot units).</li>
   <li>Defaults: PISTIL (4 × 64 MACs, 51.2 GB/s, measured link and DRAM energy).</li>
-  <li>Not modeled: reconfiguration, DRAM capacity.</li></ul>`;
+  <li>Not modeled: DRAM capacity, overlap of link traffic with compute.</li></ul>`;
 }
 
 function render() {
@@ -452,7 +493,8 @@ $('copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(l
 const root = document.documentElement;
 const dark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 const syncTheme = () => { $('theme').textContent = dark() ? 'Light' : 'Dark'; };
-$('theme').onclick = () => { root.dataset.theme = dark() ? 'light' : 'dark'; syncTheme(); };
+try { const t = localStorage.getItem('explorer-theme'); if (t) root.dataset.theme = t; } catch (e) { /* storage blocked */ }
+$('theme').onclick = () => { root.dataset.theme = dark() ? 'light' : 'dark'; try { localStorage.setItem('explorer-theme', root.dataset.theme); } catch (e) { /* ignore */ } syncTheme(); };
 syncTheme();
 buildControls(); buildLegend(); drawNotes(); render();
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 120); });
