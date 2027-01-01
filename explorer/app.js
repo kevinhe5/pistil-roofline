@@ -59,7 +59,7 @@ const VAR_SHAPE = { PISTIL: 'circle', W2: 'square', W4: 'triangle', W8: 'diamond
 const shapeOf = d => d.family === 'os' ? OS_SHAPES[Math.log2(d.rows)] : VAR_SHAPE[d.id] || 'circle';
 const designs = () => designsFor(+S.macsPerChiplet);
 
-const VIEW_DEFAULTS = { scX: 'throughput', scY: 'energy', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
+const VIEW_DEFAULTS = { scX: 'throughput', scY: 'energy', sc2X: 'area', sc2Y: 'throughput', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
 let S = { ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
 try { if (location.hash.length > 1) S = { ...S, ...JSON.parse(decodeURIComponent(location.hash.slice(1))) }; } catch (e) { /* ignore bad hash */ }
 // validate a shared or hand-edited hash: unknown values fall back to defaults, sliders snap to their steps
@@ -72,7 +72,7 @@ try { if (location.hash.length > 1) S = { ...S, ...JSON.parse(decodeURIComponent
     } else if (k.type === 'seg' && !k.options.includes(S[k.id])) S[k.id] = DEFAULTS[k.id];
     else if (k.type === 'number' && !(isFinite(+S[k.id]) && +S[k.id] >= 0)) S[k.id] = DEFAULTS[k.id];
   }
-  for (const key of ['scX', 'scY', 'swMetric', 'sortKey']) if (!(S[key] in METRICS) && !['design', 'shape', 'comm', 'prefill'].includes(S[key])) S[key] = VIEW_DEFAULTS[key];
+  for (const key of ['scX', 'scY', 'sc2X', 'sc2Y', 'swMetric', 'sortKey']) if (!(S[key] in METRICS) && !['design', 'shape', 'comm', 'prefill'].includes(S[key])) S[key] = VIEW_DEFAULTS[key];
   if (!SWEEPABLE.includes(S.swKnob)) S.swKnob = VIEW_DEFAULTS.swKnob;
   if (!Array.isArray(S.hidden)) S.hidden = [];
   if (!Array.isArray(S.hiddenGroups)) S.hiddenGroups = [];
@@ -308,11 +308,11 @@ function logScale(vals, a, b) {
   return { ticks: vals, map: v => a + (Math.log(v) - lo) / ((hi - lo) || 1) * (b - a) };
 }
 
-function drawScatter(res) {
-  const f = frame($('scatter'), 380, { l: 70, r: 24, t: 14, b: 46 });
-  const mx = METRICS[S.scX], my = METRICS[S.scY];
+function drawScatter(res, box = 'scatter', title = 'sc-title', kx = 'scX', ky = 'scY') {
+  const f = frame($(box), 380, { l: 70, r: 24, t: 14, b: 46 });
+  const mx = METRICS[S[kx]], my = METRICS[S[ky]];
   const pts = res.filter(visible).map(r => ({ r, x: mx.get(r), y: my.get(r) }));
-  $('sc-title').textContent = `${lab(my).replace(/ \(.*/, '')} vs ${lab(mx).replace(/ \(.*/, '')}`;
+  $(title).textContent = `${lab(my).replace(/ \(.*/, '')} vs ${lab(mx).replace(/ \(.*/, '')}`;
   if (!pts.length) { el('text', { x: f.W / 2, y: 180, 'text-anchor': 'middle' }, f.svg).textContent = 'No designs shown: turn some on in the legend.'; return; }
   const xs = linScale(pts.map(p => p.x), f.m.l, f.m.l + f.iw), ys = linScale(pts.map(p => p.y), f.m.t + f.ih, f.m.t);
   axes(f, xs, ys, lab(mx), lab(my));
@@ -479,7 +479,7 @@ function render() {
   location.replace('#' + encodeURIComponent(JSON.stringify(S)));
   nLayers = DATA.models.find(m => m.name === S.model).arch.layers;
   const res = simulate(params());
-  drawWarnings(res); drawScatter(res); drawSweep(); drawBars(res); drawTable(res);
+  drawWarnings(res); drawScatter(res); drawScatter(res, 'scatter2', 'sc2-title', 'sc2X', 'sc2Y'); drawSweep(); drawBars(res); drawTable(res);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -492,11 +492,13 @@ function fillSelect(id, entries, key) {
 function syncViewForKind() {
   const keys = metricList().map(([k]) => k);
   const swap = k => keys.includes(k) ? k : (k === 'tpot' || k === 'ttft' || k === 'request' ? 'latency' : k === 'latency' ? 'tpot' : 'energy');
-  S.scX = swap(S.scX); S.scY = swap(S.scY); S.swMetric = swap(S.swMetric);
+  S.scX = swap(S.scX); S.scY = swap(S.scY); S.sc2X = swap(S.sc2X); S.sc2Y = swap(S.sc2Y); S.swMetric = swap(S.swMetric);
   if (!['design', 'shape', 'comm', 'prefill'].includes(S.sortKey)) S.sortKey = swap(S.sortKey);
   if (!sweepable().includes(S.swKnob)) S.swKnob = 'batch';
   fillSelect('sc-x', metricList().map(([k, m]) => [k, lab(m)]), 'scX');
   fillSelect('sc-y', metricList().map(([k, m]) => [k, lab(m)]), 'scY');
+  fillSelect('sc2-x', metricList().map(([k, m]) => [k, lab(m)]), 'sc2X');
+  fillSelect('sc2-y', metricList().map(([k, m]) => [k, lab(m)]), 'sc2Y');
   fillSelect('sw-knob', sweepable().map(k => [k, KNOBS.find(x => x.id === k).label]), 'swKnob');
   fillSelect('sw-metric', metricList().map(([k, m]) => [k, lab(m)]), 'swMetric');
 }
