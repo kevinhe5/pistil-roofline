@@ -45,7 +45,8 @@ const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'tridown'];
 const member = {};
 { const seen = {}; for (const d of DATA.designs) { seen[d.family] = (seen[d.family] || 0); member[d.id] = SHAPES[seen[d.family]++]; } }
 
-let S = { ...DEFAULTS, scX: 'throughput', scY: 'energy', swKnob: 'batch', swMetric: 'throughput', hidden: [], sortKey: 'energy', sortDir: 1 };
+const VIEW_DEFAULTS = { scX: 'throughput', scY: 'energy', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
+let S = { ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
 try { if (location.hash.length > 1) S = { ...S, ...JSON.parse(decodeURIComponent(location.hash.slice(1))) }; } catch (e) { /* ignore bad hash */ }
 
 // ------------------------------------------------------------------ helpers
@@ -112,6 +113,9 @@ const visible = r => !r.invalid && !S.hidden.includes(r.id);
 // ------------------------------------------------------------------ controls
 function buildControls() {
   const box = $('controls'); box.innerHTML = '';
+  const rb = document.createElement('button'); rb.id = 'reset'; rb.textContent = 'Reset to PISTIL';
+  rb.title = '4 chiplets × 64 MACs, 51.2 GB/s, MXFP4, Llama-3.2-1B, batch 1; all designs shown';
+  rb.onclick = reset; box.appendChild(rb);
   let group = null;
   for (const k of KNOBS) {
     if (k.group !== group) { group = k.group; const h = document.createElement('h2'); h.textContent = group; box.appendChild(h); }
@@ -230,7 +234,9 @@ function drawScatter(res) {
   axes(f, xs, ys, mx.label, my.label);
   // Pareto front: better in both directions
   const bx = mx.better === 'high' ? 1 : -1, by = my.better === 'high' ? 1 : -1;
-  const front = pts.filter(p => !pts.some(q => q !== p && bx * q.x >= bx * p.x && by * q.y >= by * p.y && (q.x !== p.x || q.y !== p.y)));
+  // near-ties (< 0.1%) count as equal, so numerically identical designs don't both look optimal
+  const ge = (a, b, s) => s * (a - b) >= -1e-3 * Math.abs(b), gt = (a, b, s) => s * (a - b) > 1e-3 * Math.abs(b);
+  const front = pts.filter(p => !pts.some(q => q !== p && ge(q.x, p.x, bx) && ge(q.y, p.y, by) && (gt(q.x, p.x, bx) || gt(q.y, p.y, by))));
   front.sort((a, b) => a.x - b.x);
   if (front.length > 1) el('polyline', { points: front.map(p => `${xs.map(p.x)},${ys.map(p.y)}`).join(' '), fill: 'none', stroke: 'var(--fg-3)', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }, f.svg);
   for (const p of pts) {
@@ -398,7 +404,11 @@ fillSelect('sc-x', Object.entries(METRICS).map(([k, m]) => [k, m.label]), 'scX')
 fillSelect('sc-y', Object.entries(METRICS).map(([k, m]) => [k, m.label]), 'scY');
 fillSelect('sw-knob', SWEEPABLE.map(k => [k, KNOBS.find(x => x.id === k).label]), 'swKnob');
 fillSelect('sw-metric', Object.entries(METRICS).map(([k, m]) => [k, m.label]), 'swMetric');
-$('preset').onclick = () => { S = { ...S, ...DEFAULTS }; buildControls(); render(); };
+function reset() {
+  S = { ...S, ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
+  for (const [id, key] of [['sc-x', 'scX'], ['sc-y', 'scY'], ['sw-knob', 'swKnob'], ['sw-metric', 'swMetric']]) $(id).value = S[key];
+  buildControls(); buildLegend(); render();
+}
 $('copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(location.href).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1200); });
 const root = document.documentElement;
 const dark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;

@@ -50,6 +50,8 @@ aside { background: var(--surface); border: 1px solid var(--rule); border-radius
 aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); margin: 14px 0 6px; font-weight: 600; }
 aside h2:first-child { margin-top: 0; }
 .knob { margin: 8px 0 10px; }
+#reset { width: 100%; margin-bottom: 12px; background: var(--chip-on); color: var(--chip-on-fg); border-color: var(--chip-on); font-weight: 600; }
+#reset:hover { opacity: .88; }
 .knob label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .knob label .val { font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 600; }
 .knob .src { color: var(--fg-3); font-size: 11px; }
@@ -105,7 +107,6 @@ table.data th.sorted::after { content: " ▾"; }
   <span class="sub">N16 synthesis energy · analytical latency</span>
   <span class="right">
     <a href="../" style="align-self:center;color:var(--fg-2);font-size:13px;margin-right:6px">Roofline viewer</a>
-    <button id="preset">PISTIL defaults</button>
     <button id="copy">Copy link</button>
     <button id="theme" aria-label="Toggle dark mode">Dark</button>
   </span>

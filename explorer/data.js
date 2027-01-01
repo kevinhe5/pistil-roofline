@@ -311,38 +311,6 @@ export const DATA = {
      "source": "P005_dot8_bf16_mxfp4_tp x32 + +22 reg bits/MAC"
     }
    }
-  },
-  {
-   "id": "E8",
-   "label": "VMAC, OS-equal registers (T=8)",
-   "family": "eqreg",
-   "kind": "vmac",
-   "rows": null,
-   "T": 8,
-   "n16_config": "S14-E8",
-   "energy": {
-    "bf16": {
-     "e_full": 1.23059,
-     "e_idle": 0.00722584375,
-     "leak_mw_per_mac": 0.00017913054228148401,
-     "um2_per_mac": 1266.9182963867188,
-     "source": "P005_dot8_bf16_tp x32 + -14 reg bits/MAC"
-    },
-    "int8": {
-     "e_full": 1.2274100000000001,
-     "e_idle": 0.007255203124999999,
-     "leak_mw_per_mac": 0.00017920879932685713,
-     "um2_per_mac": 1259.7902963867186,
-     "source": "P005_dot8_bf16_int8_tp x32 + -14 reg bits/MAC"
-    },
-    "mxfp4": {
-     "e_full": 0.9948700000000001,
-     "e_idle": 0.007219328125,
-     "leak_mw_per_mac": 0.00017263401361824438,
-     "um2_per_mac": 1211.1319213867187,
-     "source": "P005_dot8_bf16_mxfp4_tp x32 + -14 reg bits/MAC"
-    }
-   }
   }
  ],
  "models": [
