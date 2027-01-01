@@ -1,5 +1,5 @@
 // UI for the design-space explorer. All numbers come from engine.js (a checked port of the Python model).
-import { simulate, DATA } from './engine.js';
+import { simulate, designsFor, DATA } from './engine.js';
 
 // ------------------------------------------------------------------ settings
 const geo = (a, b, n) => Array.from({ length: n }, (_, i) => +(a * Math.pow(b / a, i / (n - 1))).toPrecision(3));
@@ -46,10 +46,15 @@ const LLM_ONLY = new Set(['prompt', 'output', 'kvFmt']);
 const sweepable = () => SWEEPABLE.filter(k => isLLM() || !LLM_ONLY.has(k));
 const PARTS = [['datapath', 'Datapath'], ['sram', 'SRAM'], ['dram', 'DRAM'], ['link', 'Links'], ['static', 'Static']];
 const FAMILY = { os: { name: 'OS arrays', color: 'var(--f-os)' }, pistil: { name: 'PISTIL VMACs', color: 'var(--f-pistil)' },
+                 vmac: { name: 'Wider VMACs', color: 'var(--f-eqreg)' },
                  eqreg: { name: 'VMAC, OS-equal registers', color: 'var(--f-eqreg)' } };
 const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'tridown'];
 const member = {};
-{ const seen = {}; for (const d of DATA.designs) { seen[d.family] = (seen[d.family] || 0); member[d.id] = SHAPES[seen[d.family]++]; } }
+// Fixed per design (never by rank): OS shade and marker follow the row count, VMACs follow their variant.
+const OS_SHAPES = ['circle', 'square', 'triangle', 'diamond', 'tridown', 'plus', 'pentagon'];
+const VAR_SHAPE = { PISTIL: 'circle', W2: 'square', W4: 'triangle', W8: 'diamond', V16: 'circle', V32: 'square', V64: 'triangle', V128: 'diamond' };
+const shapeOf = d => d.family === 'os' ? OS_SHAPES[Math.log2(d.rows)] : VAR_SHAPE[d.id] || 'circle';
+const designs = () => designsFor(+S.macsPerChiplet);
 
 const VIEW_DEFAULTS = { scX: 'throughput', scY: 'energy', swKnob: 'batch', swMetric: 'throughput', sortKey: 'energy', sortDir: 1 };
 let S = { ...DEFAULTS, ...VIEW_DEFAULTS, hidden: [] };
@@ -79,10 +84,12 @@ function symbol(shape, x, y, r, attrs, parent) {
   if (shape === 'square') d = `M${x - r * .88},${y - r * .88}h${r * 1.76}v${r * 1.76}h${-r * 1.76}z`;
   if (shape === 'triangle') d = `M${x},${y - r * 1.15}L${x + r * 1.05},${y + r * .75}L${x - r * 1.05},${y + r * .75}z`;
   if (shape === 'tridown') d = `M${x},${y + r * 1.15}L${x + r * 1.05},${y - r * .75}L${x - r * 1.05},${y - r * .75}z`;
+  if (shape === 'plus') d = `M${x - r * .35},${y - r * 1.1}h${r * .7}v${r * .75}h${r * .75}v${r * .7}h${-r * .75}v${r * .75}h${-r * .7}v${-r * .75}h${-r * .75}v${-r * .7}h${r * .75}z`;
+  if (shape === 'pentagon') d = 'M' + [0, 1, 2, 3, 4].map(i => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return `${x + r * 1.15 * Math.cos(a)},${y + r * 1.15 * Math.sin(a)}`; }).join('L') + 'z';
   if (shape === 'diamond') d = `M${x},${y - r * 1.2}L${x + r * 1.2},${y}L${x},${y + r * 1.2}L${x - r * 1.2},${y}z`;
   return el('path', { d, ...attrs }, parent);
 }
-const colorOf = d => FAMILY[d.family].color;
+const colorOf = d => d.family === 'os' ? `var(--os-${Math.min(Math.log2(d.rows), 4) + 1})` : FAMILY[d.family].color;
 function ticks(lo, hi, n = 5) {
   const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
   const step = [1, 2, 2.5, 5, 10].map(s => s * mag).find(s => span / s <= n) || 10 * mag;
@@ -105,7 +112,7 @@ function showTip(html, ev) {
 const hideTip = () => { tip.style.display = 'none'; };
 function tipFor(r) {
   const rows = metricList().map(([, m]) => `<tr><td>${lab(m)}</td><td>${fmt(m.get(r))}</td></tr>`).join('');
-  return `<b>${r.design.label}</b><br><span style="color:var(--fg-2)">${r.shape} per chiplet</span><table>${rows}</table>`;
+  return `<b>${r.design.label}</b><br><span style="color:var(--fg-2)">${r.shape} per chiplet${r.design.energyFrom ? ` · energy per MAC from ${r.design.energyFrom}` : ''}</span><table>${rows}</table>`;
 }
 function params(over = {}) {
   const p = { ...S, ...over };
@@ -183,6 +190,7 @@ function set(id, v) {
   S[id] = v;
   if (id === 'model') { syncViewForKind(); buildControls(); }
   else if (['wFmt', 'kvFmt', 'parallel', 'reconfig'].includes(id)) buildControls(); else updateVals();
+  if (id === 'macsPerChiplet') buildLegend();
   render();
 }
 
@@ -190,12 +198,12 @@ function set(id, v) {
 function buildLegend() {
   const box = $('legend'); box.innerHTML = '';
   let fam = null;
-  for (const d of DATA.designs) {
+  for (const d of designs()) {
     if (d.family !== fam) { fam = d.family; const f = document.createElement('span'); f.className = 'fam'; f.textContent = FAMILY[fam].name; box.appendChild(f); }
     const it = document.createElement('span'); it.className = 'item' + (S.hidden.includes(d.id) ? ' off' : '');
     it.setAttribute('role', 'button'); it.title = 'Click to hide or show';
     const sv = el('svg', { width: 14, height: 14, viewBox: '0 0 14 14' });
-    symbol(member[d.id], 7, 7, 4.6, { fill: colorOf(d) }, sv);
+    symbol(shapeOf(d), 7, 7, 4.6, { fill: colorOf(d) }, sv);
     it.appendChild(sv);
     it.appendChild(document.createTextNode(d.label));
     it.onclick = () => { S.hidden = S.hidden.includes(d.id) ? S.hidden.filter(x => x !== d.id) : [...S.hidden, d.id]; buildLegend(); render(); };
@@ -257,7 +265,7 @@ function drawScatter(res) {
   for (const p of pts) {
     const on = front.includes(p);
     const g = el('g', { style: 'cursor:default' }, f.svg);
-    symbol(member[p.r.id], xs.map(p.x), ys.map(p.y), on ? 7 : 6, { fill: colorOf(p.r.design), stroke: on ? 'var(--fg)' : 'var(--surface)', 'stroke-width': 2 }, g);
+    symbol(shapeOf(p.r.design), xs.map(p.x), ys.map(p.y), on ? 7 : 6, { fill: colorOf(p.r.design), stroke: on ? 'var(--fg)' : 'var(--surface)', 'stroke-width': 2 }, g);
     el('circle', { cx: xs.map(p.x), cy: ys.map(p.y), r: 14, fill: 'transparent' }, g);
     g.addEventListener('mousemove', ev => showTip(tipFor(p.r), ev)); g.addEventListener('mouseleave', hideTip);
   }
@@ -292,7 +300,7 @@ function drawSweep() {
   for (const [id, s] of Object.entries(series)) {
     const g = el('g', { 'data-id': id }, layer);
     el('polyline', { points: s.pts.map(p => `${xs.map(p.v)},${ys.map(p.y)}`).join(' '), fill: 'none', stroke: colorOf(s.d), 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
-    for (const p of s.pts) symbol(member[id], xs.map(p.v), ys.map(p.y), 4.2, { fill: colorOf(s.d), stroke: 'var(--surface)', 'stroke-width': 1.5 }, g);
+    for (const p of s.pts) symbol(shapeOf(s.d), xs.map(p.v), ys.map(p.y), 4.2, { fill: colorOf(s.d), stroke: 'var(--surface)', 'stroke-width': 1.5 }, g);
   }
   // crosshair
   const hair = el('line', { y1: f.m.t, y2: f.m.t + f.ih, stroke: 'var(--fg-2)', 'stroke-width': 1, visibility: 'hidden' }, f.svg);
@@ -329,7 +337,7 @@ function drawBars(res) {
   el('text', { x: f.m.l + f.iw / 2, y: f.H - 4, 'text-anchor': 'middle', class: 'title' }, f.svg).textContent = isLLM() ? 'Energy/token (mJ)' : 'Energy/image (mJ)';
   rows.forEach((r, i) => {
     const y = f.m.t + i * rowH + 4, h = rowH - 8;
-    symbol(member[r.id], f.m.l - 218, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
+    symbol(shapeOf(r.design), f.m.l - 218, y + h / 2, 4.5, { fill: colorOf(r.design) }, f.svg);
     el('text', { x: f.m.l - 208, y: y + h / 2 + 4, class: 'lab' }, f.svg).textContent = r.design.label;
     let x0 = xs.map(0);
     for (const [k, name] of PARTS) {
@@ -366,21 +374,6 @@ function drawTable(res) {
   $('table').innerHTML = ''; $('table').appendChild(t);
 }
 
-function drawTiles(res) {
-  const vis = res.filter(visible);
-  const best = (m, dir) => vis.reduce((b, r) => (b === null || (dir === 'high' ? METRICS[m].get(r) > METRICS[m].get(b) : METRICS[m].get(r) < METRICS[m].get(b)) ? r : b), null);
-  const tiles = isLLM() ? [['throughput', 'Best throughput', 'tok/s'], ['energy', 'Lowest energy/token', 'mJ'], ['tpot', 'Lowest TPOT', 'ms'], ['area', 'Smallest area', 'mm²']]
-    : [['throughput', 'Best throughput', 'img/s'], ['energy', 'Lowest energy/image', 'mJ'], ['latency', 'Lowest latency', 'ms'], ['area', 'Smallest area', 'mm²']];
-  $('tiles').innerHTML = tiles.map(([m, k, u]) => {
-    const r = best(m, METRICS[m].better);
-    if (!r) return '';
-    const v = METRICS[m].get(r);
-    const tied = vis.filter(x => Math.abs(METRICS[m].get(x) - v) <= 1e-3 * Math.abs(v));
-    const who = tied.length > 1 ? `${tied[0].design.label} +${tied.length - 1} tied` : r.design.label;
-    const all = tied.map(x => x.design.label).join(', ');
-    return `<div class="tile" title="${all}"><div class="k">${k}</div><div class="v">${fmt(v)} ${u}</div><div class="d">${who}</div></div>`;
-  }).join('');
-}
 
 function drawWarnings(res) {
   const w = [];
@@ -400,6 +393,7 @@ function drawNotes() {
   <li>Energy: N16 synthesis per design, measured at 256 MACs/chiplet and scaled per MAC; idle PEs gated; 25 °C leakage; no wires.</li>
   <li>Vision encoders (Qwen3.5 ViTs, Gemma 3 SigLIP at 896 px) and ResNet-50: one pass per batch of images, BF16 activations; metrics per image. ResNet-50 tensor parallel splits each conv by output channels and all-gathers its output.</li>
   <li>Tensor parallel: 2 ring all-reduces per layer, attention split by heads or sequence. Pipeline: layers split, LM head on last stage. Link time not overlapped.</li>
+  <li>Designs scale with MACs per chiplet: OS arrays R×C for R = 1 … √MACs (rows above 16 use the 16-row array's energy per MAC); PISTIL's 8-lane VMAC and weight buffers; VMACs with 16–128 lanes per unit (synthesized dot units).</li>
   <li>Defaults: PISTIL (4 × 64 MACs, 51.2 GB/s, measured link and DRAM energy).</li>
   <li>Not modeled: reconfiguration, DRAM capacity.</li></ul>`;
 }
@@ -408,7 +402,7 @@ function render() {
   location.replace('#' + encodeURIComponent(JSON.stringify(S)));
   nLayers = DATA.models.find(m => m.name === S.model).arch.layers;
   const res = simulate(params());
-  drawTiles(res); drawWarnings(res); drawScatter(res); drawSweep(); drawBars(res); drawTable(res);
+  drawWarnings(res); drawScatter(res); drawSweep(); drawBars(res); drawTable(res);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -433,7 +427,7 @@ syncViewForKind();
 function reset() {
   // PISTIL's hardware only (System and Constants groups); workload, chart options and hidden designs stay.
   for (const k of KNOBS) if (k.group === 'System' || k.group === 'Constants') S[k.id] = DEFAULTS[k.id];
-  buildControls(); render();
+  buildControls(); buildLegend(); render();
 }
 $('copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(location.href).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1200); });
 const root = document.documentElement;

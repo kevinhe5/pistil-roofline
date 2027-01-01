@@ -25,166 +25,6 @@ export const DATA = {
  "dram_source": "RPC/LPDDR-class (HSA 32 pJ/B)",
  "designs": [
   {
-   "id": "OS16",
-   "label": "OS 16-row array",
-   "family": "os",
-   "kind": "os",
-   "rows": 16,
-   "T": null,
-   "n16_config": "S02-01",
-   "energy": {
-    "bf16": {
-     "e_full": 1.63751,
-     "e_idle": 0.014353955078125,
-     "leak_mw_per_mac": 0.000211144921875,
-     "um2_per_mac": 1204.9894140625,
-     "source": "P014_16x16_bf16_bu"
-    },
-    "int8": {
-     "e_full": 1.6370050257268332,
-     "e_idle": 0.014353955078125,
-     "leak_mw_per_mac": 0.000211144921875,
-     "um2_per_mac": 1258.416151587781,
-     "source": "P014_16x16_bf16_bu x P001 int8/bf16"
-    },
-    "mxfp4": {
-     "e_full": 1.00447,
-     "e_idle": 0.0177771484375,
-     "leak_mw_per_mac": 0.000146609375,
-     "um2_per_mac": 891.2103984375,
-     "source": "P014_16x16_bf16_mxfp4"
-    }
-   }
-  },
-  {
-   "id": "OS8",
-   "label": "OS 8-row array",
-   "family": "os",
-   "kind": "os",
-   "rows": 8,
-   "T": null,
-   "n16_config": "S02-02",
-   "energy": {
-    "bf16": {
-     "e_full": 1.64809,
-     "e_idle": 0.014382373046874999,
-     "leak_mw_per_mac": 0.000211115234375,
-     "um2_per_mac": 1204.68626953125,
-     "source": "P015_8x32_bf16_bu"
-    },
-    "int8": {
-     "e_full": 1.6475817630732859,
-     "e_idle": 0.014382373046874999,
-     "leak_mw_per_mac": 0.000211115234375,
-     "um2_per_mac": 1258.0995662552145,
-     "source": "P015_8x32_bf16_bu x P001 int8/bf16"
-    },
-    "mxfp4": {
-     "e_full": 0.996636,
-     "e_idle": 0.018157666015625,
-     "leak_mw_per_mac": 0.000146521875,
-     "um2_per_mac": 890.24224609375,
-     "source": "P015_8x32_bf16_mxfp4"
-    }
-   }
-  },
-  {
-   "id": "OS4",
-   "label": "OS 4-row array",
-   "family": "os",
-   "kind": "os",
-   "rows": 4,
-   "T": null,
-   "n16_config": "S02-04",
-   "energy": {
-    "bf16": {
-     "e_full": 1.6854,
-     "e_idle": 0.016279248046875,
-     "leak_mw_per_mac": 0.0002122984375,
-     "um2_per_mac": 1211.81487890625,
-     "source": "P017_4x64_bf16_bu"
-    },
-    "int8": {
-     "e_full": 1.684880257439652,
-     "e_idle": 0.016279248046875,
-     "leak_mw_per_mac": 0.0002122984375,
-     "um2_per_mac": 1265.5442434209797,
-     "source": "P017_4x64_bf16_bu x P001 int8/bf16"
-    },
-    "mxfp4": {
-     "e_full": 1.0093,
-     "e_idle": 0.020758056640624998,
-     "leak_mw_per_mac": 0.000147424609375,
-     "um2_per_mac": 896.03597265625,
-     "source": "P017_4x64_bf16_mxfp4"
-    }
-   }
-  },
-  {
-   "id": "OS2",
-   "label": "OS 2-row array",
-   "family": "os",
-   "kind": "os",
-   "rows": 2,
-   "T": null,
-   "n16_config": "S02-06",
-   "energy": {
-    "bf16": {
-     "e_full": 1.77293,
-     "e_idle": 0.021115869140625,
-     "leak_mw_per_mac": 0.000215144921875,
-     "um2_per_mac": 1231.08781640625,
-     "source": "P053_2x128_bf16_bu"
-    },
-    "int8": {
-     "e_full": 1.772383264994946,
-     "e_idle": 0.021115869140625,
-     "leak_mw_per_mac": 0.000215144921875,
-     "um2_per_mac": 1285.6717030944835,
-     "source": "P053_2x128_bf16_bu x P001 int8/bf16"
-    },
-    "mxfp4": {
-     "e_full": 1.03587,
-     "e_idle": 0.027001953125,
-     "leak_mw_per_mac": 0.000149786328125,
-     "um2_per_mac": 912.64319921875,
-     "source": "P053_2x128_bf16_mxfp4"
-    }
-   }
-  },
-  {
-   "id": "OS1",
-   "label": "OS 1-row array",
-   "family": "os",
-   "kind": "os",
-   "rows": 1,
-   "T": null,
-   "n16_config": "S02-07",
-   "energy": {
-    "bf16": {
-     "e_full": 1.94635,
-     "e_idle": 0.031171240234374998,
-     "leak_mw_per_mac": 0.000221528125,
-     "um2_per_mac": 1271.86382421875,
-     "source": "P054_1x256_bf16_bu"
-    },
-    "int8": {
-     "e_full": 1.9457497858476722,
-     "e_idle": 0.031171240234374998,
-     "leak_mw_per_mac": 0.000221528125,
-     "um2_per_mac": 1328.255634728806,
-     "source": "P054_1x256_bf16_bu x P001 int8/bf16"
-    },
-    "mxfp4": {
-     "e_full": 1.11114,
-     "e_idle": 0.03987138671875,
-     "leak_mw_per_mac": 0.00015538125,
-     "um2_per_mac": 948.09082421875,
-     "source": "P054_1x256_bf16_mxfp4"
-    }
-   }
-  },
-  {
    "id": "PISTIL",
    "label": "PISTIL VMAC",
    "family": "pistil",
@@ -313,6 +153,217 @@ export const DATA = {
    }
   }
  ],
+ "os_rows": {
+  "16": {
+   "bf16": {
+    "e_full": 1.63751,
+    "e_idle": 0.014353955078125,
+    "leak_mw_per_mac": 0.000211144921875,
+    "um2_per_mac": 1204.9894140625,
+    "source": "P014_16x16_bf16_bu"
+   },
+   "int8": {
+    "e_full": 1.6370050257268332,
+    "e_idle": 0.014353955078125,
+    "leak_mw_per_mac": 0.000211144921875,
+    "um2_per_mac": 1258.416151587781,
+    "source": "P014_16x16_bf16_bu x P001 int8/bf16"
+   },
+   "mxfp4": {
+    "e_full": 1.00447,
+    "e_idle": 0.0177771484375,
+    "leak_mw_per_mac": 0.000146609375,
+    "um2_per_mac": 891.2103984375,
+    "source": "P014_16x16_bf16_mxfp4"
+   }
+  },
+  "8": {
+   "bf16": {
+    "e_full": 1.64809,
+    "e_idle": 0.014382373046874999,
+    "leak_mw_per_mac": 0.000211115234375,
+    "um2_per_mac": 1204.68626953125,
+    "source": "P015_8x32_bf16_bu"
+   },
+   "int8": {
+    "e_full": 1.6475817630732859,
+    "e_idle": 0.014382373046874999,
+    "leak_mw_per_mac": 0.000211115234375,
+    "um2_per_mac": 1258.0995662552145,
+    "source": "P015_8x32_bf16_bu x P001 int8/bf16"
+   },
+   "mxfp4": {
+    "e_full": 0.996636,
+    "e_idle": 0.018157666015625,
+    "leak_mw_per_mac": 0.000146521875,
+    "um2_per_mac": 890.24224609375,
+    "source": "P015_8x32_bf16_mxfp4"
+   }
+  },
+  "4": {
+   "bf16": {
+    "e_full": 1.6854,
+    "e_idle": 0.016279248046875,
+    "leak_mw_per_mac": 0.0002122984375,
+    "um2_per_mac": 1211.81487890625,
+    "source": "P017_4x64_bf16_bu"
+   },
+   "int8": {
+    "e_full": 1.684880257439652,
+    "e_idle": 0.016279248046875,
+    "leak_mw_per_mac": 0.0002122984375,
+    "um2_per_mac": 1265.5442434209797,
+    "source": "P017_4x64_bf16_bu x P001 int8/bf16"
+   },
+   "mxfp4": {
+    "e_full": 1.0093,
+    "e_idle": 0.020758056640624998,
+    "leak_mw_per_mac": 0.000147424609375,
+    "um2_per_mac": 896.03597265625,
+    "source": "P017_4x64_bf16_mxfp4"
+   }
+  },
+  "2": {
+   "bf16": {
+    "e_full": 1.77293,
+    "e_idle": 0.021115869140625,
+    "leak_mw_per_mac": 0.000215144921875,
+    "um2_per_mac": 1231.08781640625,
+    "source": "P053_2x128_bf16_bu"
+   },
+   "int8": {
+    "e_full": 1.772383264994946,
+    "e_idle": 0.021115869140625,
+    "leak_mw_per_mac": 0.000215144921875,
+    "um2_per_mac": 1285.6717030944835,
+    "source": "P053_2x128_bf16_bu x P001 int8/bf16"
+   },
+   "mxfp4": {
+    "e_full": 1.03587,
+    "e_idle": 0.027001953125,
+    "leak_mw_per_mac": 0.000149786328125,
+    "um2_per_mac": 912.64319921875,
+    "source": "P053_2x128_bf16_mxfp4"
+   }
+  },
+  "1": {
+   "bf16": {
+    "e_full": 1.94635,
+    "e_idle": 0.031171240234374998,
+    "leak_mw_per_mac": 0.000221528125,
+    "um2_per_mac": 1271.86382421875,
+    "source": "P054_1x256_bf16_bu"
+   },
+   "int8": {
+    "e_full": 1.9457497858476722,
+    "e_idle": 0.031171240234374998,
+    "leak_mw_per_mac": 0.000221528125,
+    "um2_per_mac": 1328.255634728806,
+    "source": "P054_1x256_bf16_bu x P001 int8/bf16"
+   },
+   "mxfp4": {
+    "e_full": 1.11114,
+    "e_idle": 0.03987138671875,
+    "leak_mw_per_mac": 0.00015538125,
+    "um2_per_mac": 948.09082421875,
+    "source": "P054_1x256_bf16_mxfp4"
+   }
+  }
+ },
+ "vmac_lanes": {
+  "16": {
+   "bf16": {
+    "e_full": 1.55498,
+    "e_idle": 0.0041033515625,
+    "leak_mw_per_mac": 0.0001731375,
+    "um2_per_mac": 1217.6179375,
+    "source": "P006_dot16_bf16_tp"
+   },
+   "int8": {
+    "e_full": 1.58767,
+    "e_idle": 0.0040921484375,
+    "leak_mw_per_mac": 0.00017647875,
+    "um2_per_mac": 1237.60875,
+    "source": "P006_dot16_bf16_int8_tp"
+   },
+   "mxfp4": {
+    "e_full": 1.33391,
+    "e_idle": 0.0040946640624999996,
+    "leak_mw_per_mac": 0.000176273125,
+    "um2_per_mac": 1207.7391875,
+    "source": "P006_dot16_bf16_mxfp4_tp"
+   }
+  },
+  "32": {
+   "bf16": {
+    "e_full": 2.03826,
+    "e_idle": 0.00789765625,
+    "leak_mw_per_mac": 0.0001727315625,
+    "um2_per_mac": 1224.26478125,
+    "source": "P007_dot32_bf16_tp"
+   },
+   "int8": {
+    "e_full": 2.17944,
+    "e_idle": 0.00789703125,
+    "leak_mw_per_mac": 0.00017299375,
+    "um2_per_mac": 1222.03565625,
+    "source": "P007_dot32_bf16_int8_tp"
+   },
+   "mxfp4": {
+    "e_full": 1.74084,
+    "e_idle": 0.007937539062499999,
+    "leak_mw_per_mac": 0.00017119,
+    "um2_per_mac": 1183.34359375,
+    "source": "P007_dot32_bf16_mxfp4_tp"
+   }
+  },
+  "64": {
+   "bf16": {
+    "e_full": 1.59865,
+    "e_idle": 0.007021074218749999,
+    "leak_mw_per_mac": 0.0001782140625,
+    "um2_per_mac": 1248.7356875,
+    "source": "P008_dot64_bf16_tp"
+   },
+   "int8": {
+    "e_full": 1.37074,
+    "e_idle": 0.0070208203124999995,
+    "leak_mw_per_mac": 0.000177534375,
+    "um2_per_mac": 1245.494875,
+    "source": "P008_dot64_bf16_int8_tp"
+   },
+   "mxfp4": {
+    "e_full": 1.23155,
+    "e_idle": 0.007027246093749999,
+    "leak_mw_per_mac": 0.00016305,
+    "um2_per_mac": 1142.405375,
+    "source": "P008_dot64_bf16_mxfp4_tp"
+   }
+  },
+  "128": {
+   "bf16": {
+    "e_full": 1.53802,
+    "e_idle": 0.006528124999999999,
+    "leak_mw_per_mac": 0.00017344375,
+    "um2_per_mac": 1219.6607421875,
+    "source": "P009_dot128_bf16_tp"
+   },
+   "int8": {
+    "e_full": 1.33169,
+    "e_idle": 0.006528251953125,
+    "leak_mw_per_mac": 0.00017250390625,
+    "um2_per_mac": 1220.5622734375,
+    "source": "P009_dot128_bf16_int8_tp"
+   },
+   "mxfp4": {
+    "e_full": 1.19472,
+    "e_idle": 0.006518427734375,
+    "leak_mw_per_mac": 0.000154465625,
+    "um2_per_mac": 1098.754875,
+    "source": "P009_dot128_bf16_mxfp4_tp"
+   }
+  }
+ },
  "models": [
   {
    "name": "Llama-3.2-1B",

@@ -58,6 +58,25 @@ function partitioned(M, N, K, arrays, fn) {
   return best;
 }
 
+// Designs available on a chiplet with `macs` MACs (Jan 1, 2027: the set scales with the MAC count).
+//   OS arrays: one R x C shape per power-of-two row count R = 1 .. sqrt(macs) (no tall arrays). Energy per MAC is the
+//     measured 256-MAC array with the same row count; rows above 16 reuse the 16-row array's per-MAC energy.
+//   PISTIL VMAC and weight-buffer variants: groups of 8 units x 8 lanes.
+//   VMAC with 16-128 lanes per unit (macs / lanes units): measured dot-L units P006-P009.
+export function designsFor(macs) {
+  const out = [], rows = [];
+  for (let R = 1; R * R <= macs; R *= 2) rows.push(R);
+  for (const R of rows.reverse()) {
+    const meas = DATA.os_rows[R];
+    out.push({ id: `OS${R}`, label: `OS ${R}×${macs / R}`, family: 'os', kind: 'os', rows: R,
+               energy: meas || DATA.os_rows[16], energyFrom: meas ? null : 'OS 16-row array' });
+  }
+  if (macs % 8 === 0) for (const d of DATA.designs) out.push(d);
+  for (const L of [16, 32, 64, 128]) if (L <= macs && macs % L === 0)
+    out.push({ id: `V${L}`, label: `VMAC ${macs / L}×${L}`, family: 'vmac', kind: 'vmac', lanes: L, energy: DATA.vmac_lanes[L] });
+  return out;
+}
+
 // A design instantiated on one chiplet with `macs` MACs. Returns null if the shape does not fit.
 export function instantiate(design, macs) {
   if (design.kind === 'os') {
@@ -65,6 +84,10 @@ export function instantiate(design, macs) {
     if (macs < R) return null;
     const C = Math.floor(macs / R);
     return { macs: R * C, shape: `${R}x${C}`, fn: (M, N, K) => osCycles(M, N, K, R, C) };
+  }
+  if (design.lanes) {                                                   // one array of units x lanes (Python S01 VMAC)
+    const U = macs / design.lanes, L = design.lanes;
+    return { macs, shape: `${U} units x ${L} lanes`, fn: (M, N, K) => vmacCycles(M, N, K, U, L) };
   }
   const f = design.T ? vmacWbuf(design.T) : vmacCycles;
   let arrays;
@@ -341,7 +364,7 @@ export function simulate(p0) {
   p.kvFmt = p.kvFmt === 'same' || !p.kvFmt ? p.wFmt : p.kvFmt;
   const ctxLen = p.prompt + Math.floor(p.output / 2);          // decode evaluated at the mean context
   const out = [];
-  for (const d of DATA.designs) {
+  for (const d of designsFor(p.macsPerChiplet)) {
     if (p.designs && !p.designs.includes(d.id)) continue;
     const inst = instantiate(d, p.macsPerChiplet);
     if (!inst) { out.push({ id: d.id, design: d, invalid: `does not fit in ${p.macsPerChiplet} MACs` }); continue; }
@@ -403,7 +426,7 @@ function encodeResult(p, d, inst) {
 
 // Single-device evaluation of one GEMM list, used by check_engine.mjs against vmac_vs_sa.py.
 export function evalSingle({ designId, macs, bw, wFmt, gemms, sramMiB, dramPJbit }) {
-  const d = DATA.designs.find(x => x.id === designId);
+  const d = designsFor(macs).find(x => x.id === designId);
   const inst = instantiate(d, macs);
   const t = evalList(gemms, { inst, e: d.energy[wFmt], bw, wFmt, kvFmt: wFmt, dramPJbit, sramMiB });
   return { latency_cycles: t.cycles, onchip_pJ: sumE(t) - t.Edram, dram_pJ: t.Edram, useful: t.useful };
